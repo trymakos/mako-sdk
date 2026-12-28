@@ -54,3 +54,24 @@ fn sidebar_icon_has_a_rail_with_three_rows_inside_a_rounded_window() {
         assert!(ink(&pixels, w, 30, y) < 0.05, "gap at y={y}");
     }
 }
+
+#[test]
+fn trash_icon_has_a_handle_lid_two_ribs_and_a_tapered_body() {
+    let (pixels, w) = render(IconKind::Trash, 2.0);
+    // Rounded handle above the lid, open in the middle.
+    assert!(ink(&pixels, w, 40, 24) > 0.6, "handle crown");
+    assert!(ink(&pixels, w, 35, 28) > 0.6, "handle side");
+    assert!(ink(&pixels, w, 40, 28) < 0.05, "handle opening");
+    // The lid overhangs the body.
+    assert!(ink(&pixels, w, 40, 30) > 0.9, "lid");
+    assert!(ink(&pixels, w, 52, 30) > 0.5, "lid end");
+    assert!(ink(&pixels, w, 57, 30) < 0.05, "nothing beyond the lid");
+    // Tapered walls, two inner ribs with a clear gap, and the foot.
+    assert!(ink(&pixels, w, 30, 40) > 0.6, "left wall");
+    assert!(ink(&pixels, w, 50, 40) > 0.6, "right wall");
+    assert!(ink(&pixels, w, 36, 40) > 0.6, "left rib");
+    assert!(ink(&pixels, w, 44, 40) > 0.6, "right rib");
+    assert!(ink(&pixels, w, 40, 40) < 0.05, "space between ribs");
+    assert!(ink(&pixels, w, 40, 55) > 0.6, "foot");
+    assert!(ink(&pixels, w, 31, 54) > 0.5, "rounded foot corner");
+}

@@ -304,6 +304,8 @@ fn draw_sidebar(
     });
 }
 
+/// The trash can in the proportions of the mark Sonari's menus draw, itself fitted to Safari 26:
+/// an arched handle, a lid overhanging tapered walls, two inner ribs and a rounded foot.
 fn draw_trash(
     pixels: &mut [u32],
     stride: usize,
@@ -313,16 +315,58 @@ fn draw_trash(
     s: f32,
     color: Color,
 ) {
-    let t = (0.70 * s).max(0.65);
-    let b = Rect::new(cx - 8.5 * s, cy - 9.0 * s, 17.0 * s, 18.0 * s);
+    let t = 0.70 * s;
+    let rib_t = 0.62 * s;
+    let lid_y = cy - 4.725 * s;
+    let foot_y = cy + 7.77 * s;
+    let corner = 1.095 * s;
+    let side_bottom_y = foot_y - corner;
+    let top_half = 5.25 * s;
+    let bottom_half = 4.725 * s;
+    let corner_x = bottom_half - corner;
+    let lid_half = 6.615 * s;
+    let handle_half = 2.76 * s;
+    let handle_top = cy - 7.77 * s;
+    let handle_radius = 1.65 * s;
+    // The bottom of this frame is hidden below the lid; only its crown and sides show.
+    let handle_rect = Rect::new(cx - handle_half, handle_top, handle_half * 2.0, 9.0 * s);
+    let rib_x = 1.8 * s;
+    let rib_top = cy - 1.425 * s;
+    let rib_bottom = cy + 4.77 * s;
+    let b = Rect::new(cx - 9.0 * s, cy - 9.0 * s, 18.0 * s, 18.0 * s);
     fill_sdf(pixels, stride, clip, b, color, |x, y| {
-        let lid = seg_dist(x, y, cx - 5.5 * s, cy - 4.0 * s, cx + 5.5 * s, cy - 4.0 * s);
-        let handle = seg_dist(x, y, cx - 2.2 * s, cy - 6.0 * s, cx + 2.2 * s, cy - 6.0 * s);
-        let left = seg_dist(x, y, cx - 4.2 * s, cy - 4.0 * s, cx - 3.6 * s, cy + 5.8 * s);
-        let right = seg_dist(x, y, cx + 4.2 * s, cy - 4.0 * s, cx + 3.6 * s, cy + 5.8 * s);
-        let bot = seg_dist(x, y, cx - 3.6 * s, cy + 5.8 * s, cx + 3.6 * s, cy + 5.8 * s);
-        let rib = seg_dist(x, y, cx, cy - 1.5 * s, cx, cy + 4.0 * s);
-        lid.min(handle).min(left).min(right).min(bot).min(rib) - t
+        let lid = seg_dist(x, y, cx - lid_half, lid_y, cx + lid_half, lid_y) - t;
+        let handle = rounded_rect_sdf(x, y, handle_rect, handle_radius)
+            .0
+            .abs()
+            .max(y - lid_y)
+            - t;
+        let left = seg_dist(x, y, cx - top_half, lid_y, cx - bottom_half, side_bottom_y) - t;
+        let right = seg_dist(x, y, cx + top_half, lid_y, cx + bottom_half, side_bottom_y) - t;
+        let foot = seg_dist(x, y, cx - corner_x, foot_y, cx + corner_x, foot_y) - t;
+        let ax = (x - cx).abs() - corner_x;
+        let ay = y - side_bottom_y;
+        let rounded_corner = if ax >= 0.0 && ay >= 0.0 {
+            (ax.hypot(ay) - corner).abs()
+        } else {
+            ((ax - corner).powi(2) + ay.powi(2))
+                .sqrt()
+                .min((ax.powi(2) + (ay - corner).powi(2)).sqrt())
+        } - t;
+        let ribs = seg_dist(x, y, cx - rib_x, rib_top, cx - rib_x, rib_bottom).min(seg_dist(
+            x,
+            y,
+            cx + rib_x,
+            rib_top,
+            cx + rib_x,
+            rib_bottom,
+        )) - rib_t;
+        lid.min(handle)
+            .min(left)
+            .min(right)
+            .min(foot)
+            .min(rounded_corner)
+            .min(ribs)
     });
 }
 
