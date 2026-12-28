@@ -4,6 +4,8 @@ mod idle_policy;
 #[cfg(not(windows))]
 mod linux_host;
 #[cfg(windows)]
+mod win_clock;
+#[cfg(windows)]
 mod win_dib;
 #[cfg(windows)]
 mod win_host;

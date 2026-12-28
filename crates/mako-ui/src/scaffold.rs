@@ -48,6 +48,8 @@ impl<M: Clone> TreeBuilder<M> {
         if let Some(sb_hdr) = &scaffold.sidebar_header {
             sb_hdr_items.push(self.build_element(sb_hdr, theme));
         }
+        let t = self.sidebar_t;
+        let live_w = (scaffold.sidebar_width * t).max(1.0);
         let sb_hdr_id = self
             .taffy
             .new_with_children(
@@ -56,7 +58,7 @@ impl<M: Clone> TreeBuilder<M> {
                     flex_direction: FlexDirection::Row,
                     align_items: AlignItems::CENTER,
                     size: TaffySize {
-                        width: Dimension::auto(),
+                        width: length(live_w),
                         height: length(chrome.header_btn_size + 10.0),
                     },
                     padding: to_taffy_rect(Edges::new(3.0, 8.0, 7.0, 72.0)),
@@ -83,12 +85,16 @@ impl<M: Clone> TreeBuilder<M> {
                         flex_direction: FlexDirection::Column,
                         flex_grow: 1.0,
                         flex_basis: length(0.0),
+                        size: TaffySize {
+                            width: length(scaffold.sidebar_width),
+                            height: Dimension::auto(),
+                        },
                         min_size: TaffySize {
-                            width: LengthPercentageAuto::auto(),
+                            width: length(scaffold.sidebar_width),
                             height: length(0.0),
                         },
                         overflow: TaffyPoint {
-                            x: Overflow::Visible,
+                            x: Overflow::Hidden,
                             y: Overflow::Hidden,
                         },
                         margin: to_taffy_margin(Edges::new(0.0, 0.0, 10.0, 0.0)),
@@ -102,6 +108,8 @@ impl<M: Clone> TreeBuilder<M> {
             sb_children.push(sb_body_wrap);
         }
 
+        let m = chrome.sidebar_outer_margin;
+        let live_margin = Edges::new(m.top, m.right * t, m.bottom, m.left * t);
         let sb_id = self
             .taffy
             .new_with_children(
@@ -109,16 +117,21 @@ impl<M: Clone> TreeBuilder<M> {
                     display: Display::Flex,
                     flex_direction: FlexDirection::Column,
                     size: TaffySize {
-                        width: length(scaffold.sidebar_width),
+                        width: length(live_w),
                         height: Dimension::auto(),
                     },
+                    overflow: TaffyPoint {
+                        x: Overflow::Hidden,
+                        y: Overflow::Hidden,
+                    },
                     flex_shrink: 0.0,
-                    margin: to_taffy_margin(chrome.sidebar_outer_margin),
+                    margin: to_taffy_margin(live_margin),
                     ..Style::default()
                 },
                 &sb_children,
             )
             .expect("taffy sidebar");
+        self.sidebar_frame_node = Some(sb_id);
         self.entries
             .push((sb_id, false, ResolvedKind::SidebarFrame));
 
@@ -221,6 +234,8 @@ impl<M: Clone> TreeBuilder<M> {
                 .expect("sb body");
             self.sidebar_viewport_node = Some(sb_wrap);
             sb_children.push(sb_wrap);
+            let t = self.sidebar_t;
+            let live_w = (scaffold.sidebar_width * t).max(1.0);
             let sb_id = self
                 .taffy
                 .new_with_children(
@@ -228,8 +243,12 @@ impl<M: Clone> TreeBuilder<M> {
                         display: Display::Flex,
                         flex_direction: FlexDirection::Column,
                         size: TaffySize {
-                            width: length(scaffold.sidebar_width),
+                            width: length(live_w),
                             height: Dimension::auto(),
+                        },
+                        overflow: TaffyPoint {
+                            x: Overflow::Hidden,
+                            y: Overflow::Hidden,
                         },
                         flex_shrink: 0.0,
                         margin: to_taffy_margin(chrome.sidebar_outer_margin),
@@ -243,6 +262,7 @@ impl<M: Clone> TreeBuilder<M> {
                     &sb_children,
                 )
                 .expect("taffy sidebar");
+            self.sidebar_frame_node = Some(sb_id);
             self.entries
                 .push((sb_id, false, ResolvedKind::SidebarFrame));
             body_children.push(sb_id);

@@ -5,27 +5,25 @@ use std::time::Instant;
 use mako_core::{Point, Rect, Size};
 use mako_render_cpu::CpuRenderer;
 use mako_ui::{Command, MakoApp, UiSession};
-use windows_sys::Win32::Foundation::{HWND, POINT, RECT, SIZE};
-use windows_sys::Win32::Graphics::Gdi::{
-    AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, GetDC, ReleaseDC,
-};
+use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetWindowRect, IDC_ARROW,
-    LoadCursorW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW,
-    QS_ALLINPUT, RegisterClassExW, SPI_GETWORKAREA, SW_MINIMIZE, SW_SHOW, SWP_NOACTIVATE,
-    SWP_NOZORDER, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    SystemParametersInfoW, TranslateMessage, ULW_ALPHA, UPDATELAYEREDWINDOWINFO,
-    UpdateLayeredWindowIndirect, WDA_NONE, WM_QUIT, WNDCLASSEXW, WS_EX_APPWINDOW, WS_EX_LAYERED,
-    WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
+    CreateWindowExW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetMessageW, GetWindowRect,
+    IDC_ARROW, LoadCursorW, MSG, PM_REMOVE, PeekMessageW, RegisterClassExW, SPI_GETWORKAREA,
+    SW_MINIMIZE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowDisplayAffinity,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW, TranslateMessage, WDA_NONE,
+    WM_QUIT, WNDCLASSEXW, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
 };
 
 use crate::RunConfig;
 use crate::idle_policy::IdleMemoryPolicy;
+use crate::win_clock::{
+    AnimClock, WaitableTimer, display_refresh_period, system_motion_preference,
+};
 use crate::win_dib::{
     DibSurface, clamp_to_work_area, clear_window_region, enable_per_monitor_v2,
-    read_clipboard_text, settle_memory, write_clipboard_text,
+    present_layered_surface, read_clipboard_text, settle_memory, write_clipboard_text,
 };
 use crate::win_popup::show_glass_menu;
 use crate::win_proc::wnd_proc;
@@ -36,6 +34,9 @@ pub(crate) struct WinHostState<A: MakoApp> {
     pub(crate) renderer: CpuRenderer,
     pub(crate) dib: Option<DibSurface>,
     pub(crate) policy: IdleMemoryPolicy,
+    pub(crate) anim_clock: AnimClock,
+    pub(crate) last_anim_step: Option<Instant>,
+    pub(crate) anchor_right_px: Option<i32>,
     pub(crate) scale: f32,
     pub(crate) tracking_leave: bool,
     pub(crate) needs_present: bool,
@@ -140,18 +141,22 @@ impl<A: MakoApp> WinHostState<A> {
             right: 0,
             bottom: 0,
         };
-        // SAFETY: Reads current top-left screen position of our own HWND.
+        // SAFETY: Reads current top-left/right screen position of our own HWND.
         unsafe {
             GetWindowRect(self.hwnd, &mut win_rc);
         }
+        if self.session.anchor_right_during_resize() {
+            if self.anchor_right_px.is_none() {
+                self.anchor_right_px = Some(win_rc.right);
+            }
+        } else {
+            self.anchor_right_px = None;
+        }
         let (dst_x, dst_y) = if resized {
-            clamp_to_work_area(
-                self.hwnd,
-                win_rc.left,
-                win_rc.top,
-                total_w as i32,
-                total_h as i32,
-            )
+            let raw_x = self
+                .anchor_right_px
+                .map_or(win_rc.left, |right_px| right_px - total_w as i32);
+            clamp_to_work_area(self.hwnd, raw_x, win_rc.top, total_w as i32, total_h as i32)
         } else {
             (win_rc.left, win_rc.top)
         };
@@ -196,54 +201,16 @@ fn commit_present<A: MakoApp>(cell: &RefCell<WinHostState<A>>) {
     if p.full_update {
         clear_window_region(p.hwnd);
     }
-    let dst_pt = POINT {
-        x: p.dst_x,
-        y: p.dst_y,
-    };
-    let src_pt = POINT { x: 0, y: 0 };
-    let size = SIZE {
-        cx: p.width,
-        cy: p.height,
-    };
-    let blend = BLENDFUNCTION {
-        BlendOp: AC_SRC_OVER as u8,
-        BlendFlags: 0,
-        SourceConstantAlpha: 255,
-        AlphaFormat: AC_SRC_ALPHA as u8,
-    };
-    // SAFETY: No `RefMut` borrow is held; passes screen DC to `UpdateLayeredWindowIndirect` and releases it immediately.
-    unsafe {
-        let screen_dc = GetDC(null_mut());
-        let info = UPDATELAYEREDWINDOWINFO {
-            cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
-            hdcDst: screen_dc,
-            pptDst: &dst_pt,
-            psize: &size,
-            hdcSrc: p.mem_dc,
-            pptSrc: &src_pt,
-            crKey: 0,
-            pblend: &blend,
-            dwFlags: ULW_ALPHA,
-            prcDirty: if p.full_update { null() } else { &p.dirty_rc },
-        };
-        let ok = UpdateLayeredWindowIndirect(p.hwnd, &info);
-        if ok == 0 && p.full_update {
-            SetWindowPos(
-                p.hwnd,
-                null_mut(),
-                p.dst_x,
-                p.dst_y,
-                p.width,
-                p.height,
-                SWP_NOZORDER | SWP_NOACTIVATE,
-            );
-            clear_window_region(p.hwnd);
-            UpdateLayeredWindowIndirect(p.hwnd, &info);
-        }
-        if !screen_dc.is_null() {
-            ReleaseDC(null_mut(), screen_dc);
-        }
-    }
+    present_layered_surface(
+        p.hwnd,
+        p.mem_dc,
+        p.dst_x,
+        p.dst_y,
+        p.width,
+        p.height,
+        (!p.full_update).then_some(&p.dirty_rc),
+        p.full_update,
+    );
     cell.borrow_mut()
         .policy
         .mark_frame_presented(Instant::now());
@@ -339,6 +306,7 @@ pub(crate) fn run_windows_app<A: MakoApp + 'static>(
         config.quality,
         config.locale,
     );
+    session.set_motion_preference(system_motion_preference());
     session.set_external_popup(true);
     let title: Vec<u16> = session
         .title()
@@ -412,6 +380,9 @@ pub(crate) fn run_windows_app<A: MakoApp + 'static>(
         renderer: CpuRenderer::new(),
         dib: None,
         policy: IdleMemoryPolicy::new(Instant::now()),
+        anim_clock: AnimClock::default(),
+        last_anim_step: None,
+        anchor_right_px: None,
         scale,
         tracking_leave: false,
         needs_present: true,
@@ -424,6 +395,7 @@ pub(crate) fn run_windows_app<A: MakoApp + 'static>(
         ShowWindow(hwnd, SW_SHOW);
     }
     let cell = unsafe { &*raw_cell };
+    let timer = WaitableTimer::new();
 
     commit_present(cell);
 
@@ -445,25 +417,41 @@ pub(crate) fn run_windows_app<A: MakoApp + 'static>(
             break;
         }
         drain_commands(cell);
+        step_host_animations(cell);
         commit_present(cell);
         maybe_show_popup(cell);
         drain_commands(cell);
+        step_host_animations(cell);
         commit_present(cell);
         cell.borrow_mut().run_idle_housekeeping();
         if cell.borrow().should_quit {
             break;
         }
 
-        let timeout_ms = match cell.borrow().policy.next_deadline() {
-            Some(deadline) => deadline
-                .saturating_duration_since(Instant::now())
-                .as_millis()
-                .clamp(1, 60_000) as u32,
-            None => u32::MAX,
+        let wait_dur = {
+            let s = cell.borrow();
+            let now = Instant::now();
+            if s.policy.is_animating() && !s.policy.is_minimized() {
+                s.anim_clock.remaining(now)
+            } else {
+                s.policy
+                    .next_deadline()
+                    .map(|d| d.saturating_duration_since(now))
+            }
         };
-        // SAFETY: Sleeps at 0% CPU until the next input message or idle-trim deadline.
-        unsafe {
-            MsgWaitForMultipleObjectsEx(0, null(), timeout_ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        if let (Some(dur), Some(t)) = (wait_dur, &timer) {
+            t.wait_or_input(dur);
+        } else {
+            // Pure blocking wait: 0.00% CPU and 0.00% GPU at rest.
+            // SAFETY: Standard blocking Win32 message pump.
+            let ret = unsafe { GetMessageW(&mut msg, null_mut(), 0, 0) };
+            if ret <= 0 {
+                break;
+            }
+            unsafe {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
         }
     }
 
@@ -473,4 +461,39 @@ pub(crate) fn run_windows_app<A: MakoApp + 'static>(
         drop(Box::from_raw(raw_cell));
     }
     Ok(())
+}
+
+fn step_host_animations<A: MakoApp>(cell: &RefCell<WinHostState<A>>) {
+    let mut s = cell.borrow_mut();
+    if s.policy.is_minimized() || s.should_quit {
+        return;
+    }
+    let now = Instant::now();
+    if s.session.is_animating() {
+        s.policy.set_animating(true, now);
+        s.anim_clock.ensure_armed(now);
+        if s.anim_clock.is_due(now) {
+            let dt = s.last_anim_step.replace(now).map_or(1.0 / 120.0, |prev| {
+                now.saturating_duration_since(prev)
+                    .as_secs_f32()
+                    .clamp(0.001, 0.05)
+            });
+            let still = s.session.step_animations(dt);
+            s.policy.set_animating(still, now);
+            if still {
+                let period = display_refresh_period(s.hwnd);
+                s.anim_clock.schedule_next(now, period);
+            } else {
+                s.anim_clock.clear();
+                s.last_anim_step = None;
+                s.anchor_right_px = None;
+            }
+            s.needs_present = true;
+        }
+    } else if s.policy.is_animating() {
+        s.policy.set_animating(false, now);
+        s.anim_clock.clear();
+        s.last_anim_step = None;
+        s.anchor_right_px = None;
+    }
 }

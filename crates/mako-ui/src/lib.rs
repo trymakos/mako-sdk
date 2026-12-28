@@ -2,11 +2,14 @@
 
 //! Declarative MVU UI engine, `taffy` layout solver, canonical `ContextMenu`, and `PaintList` emitter.
 
+mod anim;
 mod element;
 mod events;
+mod input;
 mod layout;
 mod paint;
 mod paint_build;
+mod paint_button;
 mod popup_paint;
 mod resolved;
 mod runtime;
@@ -22,7 +25,7 @@ pub use events::{
     PopupAnchor, TrafficButton, TrafficGlyph,
 };
 pub use paint::{PaintCmd, PaintList, TextAlign, compute_dirty_rects};
-pub use popup_paint::build_popup_paint_list;
+pub use popup_paint::{PopupAnim, build_animated_popup_paint_list, build_popup_paint_list};
 pub use resolved::{HitButton, MenuGeometry, ResolvedNode, ResolvedTree, resolve_popup};
 pub use runtime::{FrameOutput, UiSession};
 

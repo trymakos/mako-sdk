@@ -39,3 +39,17 @@ fn next_deadline_is_none_once_trimmed_and_released() {
         "must block indefinitely in idle once settled"
     );
 }
+
+#[test]
+fn never_releases_dib_mid_animation_and_resets_idle_clock_on_settle() {
+    let t0 = Instant::now();
+    let mut policy = IdleMemoryPolicy::new(t0);
+    policy.mark_frame_presented(t0);
+    policy.set_animating(true, t0);
+    assert!(!policy.should_release_dib(t0 + Duration::from_secs(5)));
+
+    let settled = t0 + Duration::from_secs(5);
+    policy.set_animating(false, settled);
+    assert!(!policy.should_release_dib(settled + Duration::from_millis(1500)));
+    assert!(policy.should_release_dib(settled + Duration::from_secs(2)));
+}

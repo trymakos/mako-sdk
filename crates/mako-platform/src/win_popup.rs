@@ -1,26 +1,28 @@
 use std::cell::RefCell;
 use std::ptr::{null, null_mut};
+use std::time::Instant;
 
 use mako_core::{ColorMode, Point, Rect};
 use mako_render_cpu::CpuRenderer;
 use mako_theme::ThemeSpec;
-use mako_ui::{MenuGeometry, MenuItem, PopupAnchor, build_popup_paint_list};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::{
-    AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, BitBlt, ClientToScreen, GetDC, ReleaseDC, SRCCOPY,
-};
+use mako_ui::{MenuGeometry, MenuItem, PopupAnchor, PopupAnim, build_animated_popup_paint_list};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::{BitBlt, ClientToScreen, GetDC, ReleaseDC, SRCCOPY};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_ESCAPE, VK_RETURN, VK_UP};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetMessageW,
-    GetWindowLongPtrW, IDC_ARROW, LoadCursorW, MSG, PostQuitMessage, RegisterClassExW, SW_SHOW,
-    SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongPtrW, ShowWindow, TranslateMessage,
-    ULW_ALPHA, UPDATELAYEREDWINDOWINFO, UpdateLayeredWindowIndirect, WA_INACTIVE, WDA_NONE,
-    WM_ACTIVATE, WM_CANCELMODE, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_RBUTTONDOWN, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    GetWindowLongPtrW, IDC_ARROW, LoadCursorW, MSG, PM_REMOVE, PeekMessageW, PostQuitMessage,
+    RegisterClassExW, SW_SHOW, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongPtrW,
+    ShowWindow, TranslateMessage, WA_INACTIVE, WDA_NONE, WM_ACTIVATE, WM_CANCELMODE, WM_KEYDOWN,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_QUIT, WM_RBUTTONDOWN, WNDCLASSEXW,
+    WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
-use crate::win_dib::{DibSurface, clamp_to_work_area};
+use crate::win_clock::{
+    AnimClock, WaitableTimer, display_refresh_period, system_motion_preference,
+};
+use crate::win_dib::{DibSurface, clamp_to_work_area, present_layered_surface};
 
 const POPUP_SHADOW_DIP: f32 = 20.0;
 
@@ -35,6 +37,7 @@ struct PopupState<'a, M> {
     win_y: i32,
     hovered_row: Option<usize>,
     pressed_row: Option<usize>,
+    anim: PopupAnim,
     result: Option<usize>,
     closed: bool,
     needs_present: bool,
@@ -95,6 +98,7 @@ impl<'a, M: Clone> PopupState<'a, M> {
         };
         if self.hovered_row != Some(next) {
             self.hovered_row = Some(next);
+            self.anim.set_hovered_row(self.geom, self.hovered_row);
             self.needs_present = true;
         }
     }
@@ -103,7 +107,12 @@ impl<'a, M: Clone> PopupState<'a, M> {
         self.needs_present = false;
         let total_w = self.dib.width();
         let total_h = self.dib.height();
-        let body = self.body_rect();
+        let (tw, th) = self.anim.open_progress();
+        let full_w = self.geom.bounds.width;
+        let full_h = self.geom.bounds.height;
+        let cur_w = (full_w * tw).clamp(24.0, full_w);
+        let cur_h = (full_h * th).clamp(20.0, full_h);
+        let live_body = Rect::new((full_w - cur_w) * 0.5, 0.0, cur_w, cur_h);
         let dark = self.theme.mode == ColorMode::Dark;
         let pixels = self.dib.pixels_mut();
         pixels.copy_from_slice(&self.backdrop);
@@ -112,13 +121,18 @@ impl<'a, M: Clone> PopupState<'a, M> {
             total_w,
             total_h,
             Point::new(POPUP_SHADOW_DIP, POPUP_SHADOW_DIP),
-            body,
-            self.theme.hints.menu_radius,
+            live_body,
+            self.theme
+                .hints
+                .menu_radius
+                .min(cur_w * 0.5)
+                .min(cur_h * 0.5),
             self.scale,
             dark,
         );
 
-        let list = build_popup_paint_list(self.geom, self.theme, self.hovered_row);
+        let list =
+            build_animated_popup_paint_list(self.geom, self.theme, self.hovered_row, &self.anim);
         let full_dirty = [Rect::new(
             0.0,
             0.0,
@@ -254,6 +268,7 @@ pub(crate) fn show_glass_menu<M: Clone>(
         win_y,
         hovered_row: None,
         pressed_row: None,
+        anim: PopupAnim::new(system_motion_preference()),
         result: None,
         closed: false,
         needs_present: true,
@@ -271,26 +286,74 @@ pub(crate) fn show_glass_menu<M: Clone>(
         SetForegroundWindow(popup_hwnd);
     }
 
+    let timer = WaitableTimer::new();
+    let period = display_refresh_period(owner);
+    let mut anim_clock = AnimClock::default();
+    let mut last_step: Option<Instant> = None;
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     while !state.borrow().closed {
-        // SAFETY: Standard blocking modal popup message pump (0% CPU at rest).
-        let r = unsafe { GetMessageW(&mut msg, null_mut(), 0, 0) };
-        if r == 0 {
-            // SAFETY: Re-posts `WM_QUIT` so the parent window message loop exits cleanly.
-            unsafe {
-                PostQuitMessage(msg.wParam as i32);
+        let animating = state.borrow().anim.is_animating();
+        if animating {
+            let now = Instant::now();
+            anim_clock.ensure_armed(now);
+            if anim_clock.is_due(now) {
+                let dt = last_step.replace(now).map_or(1.0 / 120.0, |p| {
+                    now.saturating_duration_since(p)
+                        .as_secs_f32()
+                        .clamp(0.001, 0.05)
+                });
+                let still = state.borrow_mut().anim.step(dt);
+                state.borrow_mut().needs_present = true;
+                if still {
+                    anim_clock.schedule_next(now, period);
+                } else {
+                    anim_clock.clear();
+                    last_step = None;
+                }
             }
-            break;
-        }
-        if r < 0 {
-            break;
-        }
-        unsafe {
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
+        } else {
+            anim_clock.clear();
+            last_step = None;
         }
         if state.borrow().needs_present && !state.borrow().closed {
             present_popup(popup_hwnd, &state);
+        }
+        if state.borrow().closed {
+            break;
+        }
+
+        if state.borrow().anim.is_animating()
+            && let (Some(dur), Some(t)) = (anim_clock.remaining(Instant::now()), &timer)
+        {
+            t.wait_or_input(dur);
+            // SAFETY: Drains pending popup input without blocking animation ticks.
+            unsafe {
+                while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                    if msg.message == WM_QUIT {
+                        PostQuitMessage(msg.wParam as i32);
+                        state.borrow_mut().closed = true;
+                        break;
+                    }
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+        } else {
+            // Pure blocking wait: 0.00% CPU at rest.
+            let r = unsafe { GetMessageW(&mut msg, null_mut(), 0, 0) };
+            if r == 0 {
+                unsafe {
+                    PostQuitMessage(msg.wParam as i32);
+                }
+                break;
+            }
+            if r < 0 {
+                break;
+            }
+            unsafe {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
         }
     }
 
@@ -315,35 +378,7 @@ fn present_popup<M: Clone>(hwnd: HWND, cell: &RefCell<PopupState<'_, M>>) {
             s.dib.height() as i32,
         )
     };
-    let dst_pt = POINT { x, y };
-    let src_pt = POINT { x: 0, y: 0 };
-    let size = SIZE { cx: w, cy: h };
-    let blend = BLENDFUNCTION {
-        BlendOp: AC_SRC_OVER as u8,
-        BlendFlags: 0,
-        SourceConstantAlpha: 255,
-        AlphaFormat: AC_SRC_ALPHA as u8,
-    };
-    // SAFETY: No `RefMut` borrow is held across `UpdateLayeredWindowIndirect`.
-    unsafe {
-        let screen_dc = GetDC(null_mut());
-        let info = UPDATELAYEREDWINDOWINFO {
-            cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
-            hdcDst: screen_dc,
-            pptDst: &dst_pt,
-            psize: &size,
-            hdcSrc: mem_dc,
-            pptSrc: &src_pt,
-            crKey: 0,
-            pblend: &blend,
-            dwFlags: ULW_ALPHA,
-            prcDirty: null(),
-        };
-        UpdateLayeredWindowIndirect(hwnd, &info);
-        if !screen_dc.is_null() {
-            ReleaseDC(null_mut(), screen_dc);
-        }
-    }
+    present_layered_surface(hwnd, mem_dc, x, y, w, h, None, false);
 }
 
 unsafe extern "system" fn popup_wnd_proc<M: Clone>(
@@ -362,11 +397,15 @@ unsafe extern "system" fn popup_wnd_proc<M: Clone>(
     match msg {
         WM_MOUSEMOVE => {
             let (x, y) = unpack_xy(lparam);
-            if let Ok(mut s) = cell.try_borrow_mut() {
+            if let Ok(mut s) = cell.try_borrow_mut()
+                && s.anim.interactive()
+            {
                 let pt = s.client_px_to_local_dip(x, y);
                 let hit = s.hit_row(pt);
                 if s.hovered_row != hit {
+                    let geom = s.geom;
                     s.hovered_row = hit;
+                    s.anim.set_hovered_row(geom, hit);
                     s.needs_present = true;
                 }
             }

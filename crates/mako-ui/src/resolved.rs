@@ -84,6 +84,7 @@ pub struct ResolvedTree<M> {
     pub preferred_size: Size,
     pub window_radius: f32,
     pub header_rect: Rect,
+    pub sidebar_frame_rect: Option<Rect>,
     pub sidebar_header_rect: Option<Rect>,
     pub sidebar_viewport: Option<Rect>,
     pub sidebar_scroll: f32,

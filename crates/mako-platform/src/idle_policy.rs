@@ -10,6 +10,7 @@ pub const IDLE_RELEASE_DELAY: Duration = Duration::from_millis(2000);
 pub struct IdleMemoryPolicy {
     dib_alive: bool,
     minimized: bool,
+    animating: bool,
     startup_trim_done: bool,
     started_at: Instant,
     idle_since: Option<Instant>,
@@ -20,10 +21,22 @@ impl IdleMemoryPolicy {
         Self {
             dib_alive: false,
             minimized: false,
+            animating: false,
             startup_trim_done: false,
             started_at: now,
             idle_since: Some(now),
         }
+    }
+
+    pub fn set_animating(&mut self, animating: bool, now: Instant) {
+        if self.animating && !animating {
+            self.idle_since = Some(now);
+        }
+        self.animating = animating;
+    }
+
+    pub fn is_animating(&self) -> bool {
+        self.animating
     }
 
     pub fn mark_frame_presented(&mut self, now: Instant) {
@@ -54,7 +67,7 @@ impl IdleMemoryPolicy {
     }
 
     pub fn should_release_dib(&self, now: Instant) -> bool {
-        if !self.dib_alive {
+        if !self.dib_alive || self.animating {
             return false;
         }
         if self.minimized {
@@ -66,6 +79,9 @@ impl IdleMemoryPolicy {
 
     /// Next wake deadline needed while idle (`None` means block indefinitely at 0% CPU).
     pub fn next_deadline(&self) -> Option<Instant> {
+        if self.animating {
+            return None;
+        }
         let mut deadline: Option<Instant> = None;
         if !self.startup_trim_done {
             deadline = Some(self.started_at + STARTUP_TRIM_DELAY);

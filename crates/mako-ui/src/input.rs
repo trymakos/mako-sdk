@@ -1,0 +1,237 @@
+use mako_core::Point;
+
+use crate::MakoApp;
+use crate::events::{Command, Key, KeyEvent, MenuItem, PopupAnchor, TrafficButton};
+use crate::runtime::{ActivePopup, UiSession};
+
+impl<A: MakoApp> UiSession<A> {
+    pub fn handle_scroll(&mut self, point: Point, delta_lines: f32) -> bool {
+        let tree = self.resolved_tree();
+        let Some(vp) = tree.sidebar_viewport else {
+            return false;
+        };
+        if !vp.contains(point) || tree.sidebar_max_scroll <= 0.5 {
+            return false;
+        }
+        let target =
+            (self.anim.scroll_y.target - delta_lines * 36.0).clamp(0.0, tree.sidebar_max_scroll);
+        if !self.anim.set_scroll_target(target) {
+            return false;
+        }
+        self.relayout();
+        true
+    }
+
+    pub fn handle_pointer_leave(&mut self) -> bool {
+        let prev_h = self.hovered_button.clone();
+        let changed = self.hovered_button.is_some()
+            || self.hovered_traffic.is_some()
+            || self.hovered_menu_row.is_some();
+        self.hovered_button = None;
+        self.hovered_traffic = None;
+        self.hovered_menu_row = None;
+        self.anim.sync_button_targets(
+            prev_h.as_deref(),
+            None,
+            self.pressed_button.as_deref(),
+            self.pressed_button.as_deref(),
+        );
+        self.sync_sidebar_pill();
+        changed
+    }
+
+    pub fn handle_pointer_move(&mut self, point: Point) -> bool {
+        if !self.external_popup
+            && let Some(menu) = self.open_menu()
+        {
+            let new_row = menu.rows.iter().position(|(r, item)| {
+                matches!(item, MenuItem::Action { enabled: true, .. }) && r.contains(point)
+            });
+            let changed = self.hovered_menu_row != new_row;
+            self.hovered_menu_row = new_row;
+            return changed;
+        }
+        let next_traffic = self.resolved_tree().hit_traffic_light(point);
+        let next_btn = if next_traffic.is_some() {
+            None
+        } else {
+            self.resolved_tree().hit_button(point).map(|(id, _)| id)
+        };
+        let changed = self.hovered_traffic != next_traffic || self.hovered_button != next_btn;
+        let prev_h = self.hovered_button.clone();
+        self.hovered_traffic = next_traffic;
+        self.hovered_button = next_btn;
+        if changed {
+            self.anim.sync_button_targets(
+                prev_h.as_deref(),
+                self.hovered_button.as_deref(),
+                self.pressed_button.as_deref(),
+                self.pressed_button.as_deref(),
+            );
+            self.sync_sidebar_pill();
+        }
+        changed
+    }
+
+    pub fn handle_left_down(&mut self, point: Point) -> bool {
+        if !self.external_popup
+            && let Some(menu) = self.open_menu()
+        {
+            if let Some((idx, _)) = menu.rows.iter().enumerate().find(|(_, (r, item))| {
+                matches!(item, MenuItem::Action { enabled: true, .. }) && r.contains(point)
+            }) {
+                return self.select_popup_row(idx);
+            }
+            self.dismiss_popup();
+            return true;
+        }
+        if let Some(traffic) = self.resolved_tree().hit_traffic_light(point) {
+            let prev_p = self.pressed_button.take();
+            self.pressed_traffic = Some(traffic);
+            self.anim.sync_button_targets(
+                self.hovered_button.as_deref(),
+                self.hovered_button.as_deref(),
+                prev_p.as_deref(),
+                None,
+            );
+            return true;
+        }
+        let hit = self.resolved_tree().hit_button(point).map(|(id, _)| id);
+        let changed = self.pressed_button != hit || self.pressed_traffic.is_some();
+        let prev_p = self.pressed_button.clone();
+        self.pressed_traffic = None;
+        self.pressed_button = hit;
+        if changed {
+            self.anim.sync_button_targets(
+                self.hovered_button.as_deref(),
+                self.hovered_button.as_deref(),
+                prev_p.as_deref(),
+                self.pressed_button.as_deref(),
+            );
+        }
+        changed
+    }
+
+    pub fn handle_left_up(&mut self, point: Point) -> bool {
+        if let Some(pressed_t) = self.pressed_traffic.take() {
+            if self.resolved_tree().hit_traffic_light(point) == Some(pressed_t) {
+                match pressed_t {
+                    TrafficButton::Close => self.pending_commands.push(Command::Quit),
+                    TrafficButton::Minimize => self.pending_commands.push(Command::Minimize),
+                    TrafficButton::Zoom => {}
+                }
+            }
+            return true;
+        }
+        let Some(pressed) = self.pressed_button.take() else {
+            return false;
+        };
+        self.anim.sync_button_targets(
+            self.hovered_button.as_deref(),
+            self.hovered_button.as_deref(),
+            Some(pressed.as_str()),
+            None,
+        );
+        if let Some(hit) = self.resolved_tree().hit_button_full(point)
+            && hit.id == pressed
+        {
+            if let Some(menu) = hit.opens_menu {
+                self.active_popup = Some(ActivePopup {
+                    anchor: PopupAnchor::BelowRect(hit.rect),
+                    menu,
+                });
+                self.hovered_menu_row = None;
+            } else {
+                self.dispatch(hit.on_press);
+            }
+        }
+        true
+    }
+
+    pub fn handle_right_click(&mut self, point: Point) -> bool {
+        let Some(menu) = self.resolved_tree().context_menu.clone() else {
+            return false;
+        };
+        if menu.items.is_empty() {
+            return false;
+        }
+        let prev_p = self.pressed_button.take();
+        self.pressed_traffic = None;
+        self.anim.sync_button_targets(
+            self.hovered_button.as_deref(),
+            self.hovered_button.as_deref(),
+            prev_p.as_deref(),
+            None,
+        );
+        self.active_popup = Some(ActivePopup {
+            anchor: PopupAnchor::Cursor(point),
+            menu,
+        });
+        self.hovered_menu_row = None;
+        true
+    }
+
+    pub fn handle_key(&mut self, event: KeyEvent) -> bool {
+        if self.active_popup.is_some() {
+            match event.key {
+                Key::Escape => return self.dismiss_popup(),
+                Key::ArrowDown => return self.step_popup_focus(1),
+                Key::ArrowUp => return self.step_popup_focus(-1),
+                Key::Enter => {
+                    if let Some(idx) = self.hovered_menu_row {
+                        return self.select_popup_row(idx);
+                    }
+                    return self.dismiss_popup();
+                }
+                _ => {}
+            }
+        }
+        if let Some(msg) = self.app.on_key(event) {
+            self.dismiss_popup();
+            self.dispatch(msg);
+            return true;
+        }
+        false
+    }
+
+    pub fn handle_paste(&mut self, text: String) -> bool {
+        if let Some(msg) = self.app.on_paste(text) {
+            self.dispatch(msg);
+            return true;
+        }
+        false
+    }
+
+    fn step_popup_focus(&mut self, delta: isize) -> bool {
+        let Some(popup) = &self.active_popup else {
+            return false;
+        };
+        let enabled: Vec<usize> = popup
+            .menu
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(i, it)| matches!(it, MenuItem::Action { enabled: true, .. }).then_some(i))
+            .collect();
+        if enabled.is_empty() {
+            return false;
+        }
+        let next = match self
+            .hovered_menu_row
+            .and_then(|c| enabled.iter().position(|&i| i == c))
+        {
+            None => {
+                if delta > 0 {
+                    enabled[0]
+                } else {
+                    *enabled.last().unwrap()
+                }
+            }
+            Some(pos) => {
+                enabled[(pos as isize + delta).rem_euclid(enabled.len() as isize) as usize]
+            }
+        };
+        self.hovered_menu_row = Some(next);
+        true
+    }
+}

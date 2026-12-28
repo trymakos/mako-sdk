@@ -1,9 +1,9 @@
-use mako_core::{ColorMode, Locale, Point, QualityTier, Rect, Size, ThemeId};
+use mako_core::{ColorMode, Locale, MotionPreference, Point, QualityTier, Rect, Size, ThemeId};
 use mako_theme::ThemeSpec;
 
-use crate::events::{
-    Command, ContextMenu, HitZone, Key, KeyEvent, MenuItem, PopupAnchor, TrafficButton,
-};
+use crate::anim::UiAnimator;
+use crate::element::Element;
+use crate::events::{Command, ContextMenu, HitZone, MenuItem, PopupAnchor, TrafficButton};
 use crate::layout::resolve_tree;
 use crate::paint::{PaintList, compute_dirty_rects};
 use crate::paint_build::{InteractionState, build_paint_list};
@@ -18,32 +18,42 @@ pub struct FrameOutput {
     pub dirty_rects: Vec<Rect>,
     pub shadow_dirty: bool,
     pub resize_window_to: Option<Size>,
+    pub animating: bool,
 }
 
-struct ActivePopup<M> {
-    anchor: PopupAnchor,
-    menu: ContextMenu<M>,
+pub(crate) struct ActivePopup<M> {
+    pub(crate) anchor: PopupAnchor,
+    pub(crate) menu: ContextMenu<M>,
+}
+
+struct ClosingSidebar<M> {
+    width: f32,
+    header: Option<Element<M>>,
+    body: Element<M>,
 }
 
 /// Platform-agnostic UI runtime shared by `mako-platform` and `mako-test`.
 pub struct UiSession<A: MakoApp> {
-    app: A,
+    pub(crate) app: A,
     theme: ThemeSpec,
     locale: Locale,
     window_size: Size,
     user_resized: bool,
     active_window: bool,
-    external_popup: bool,
-    hovered_button: Option<String>,
-    pressed_button: Option<String>,
-    hovered_traffic: Option<TrafficButton>,
-    pressed_traffic: Option<TrafficButton>,
-    sidebar_scroll: f32,
-    active_popup: Option<ActivePopup<A::Message>>,
-    hovered_menu_row: Option<usize>,
+    pub(crate) external_popup: bool,
+    pub(crate) hovered_button: Option<String>,
+    pub(crate) pressed_button: Option<String>,
+    pub(crate) hovered_traffic: Option<TrafficButton>,
+    pub(crate) pressed_traffic: Option<TrafficButton>,
+    pub(crate) anim: UiAnimator,
+    closing_sidebar: Option<ClosingSidebar<A::Message>>,
+    sidebar_was_open: bool,
+    layout_initialized: bool,
+    pub(crate) active_popup: Option<ActivePopup<A::Message>>,
+    pub(crate) hovered_menu_row: Option<usize>,
     last_tree: Option<ResolvedTree<A::Message>>,
     last_paint: Option<PaintList>,
-    pending_commands: Vec<Command>,
+    pub(crate) pending_commands: Vec<Command>,
 }
 
 impl<A: MakoApp> UiSession<A> {
@@ -67,7 +77,10 @@ impl<A: MakoApp> UiSession<A> {
             pressed_button: None,
             hovered_traffic: None,
             pressed_traffic: None,
-            sidebar_scroll: 0.0,
+            anim: UiAnimator::new(MotionPreference::Standard),
+            closing_sidebar: None,
+            sidebar_was_open: false,
+            layout_initialized: false,
             active_popup: None,
             hovered_menu_row: None,
             last_tree: None,
@@ -75,6 +88,7 @@ impl<A: MakoApp> UiSession<A> {
             pending_commands: Vec::new(),
         };
         session.relayout();
+        session.layout_initialized = true;
         session
     }
 
@@ -99,6 +113,42 @@ impl<A: MakoApp> UiSession<A> {
         self.relayout();
     }
 
+    pub fn motion_preference(&self) -> MotionPreference {
+        self.anim.motion
+    }
+
+    pub fn set_motion_preference(&mut self, pref: MotionPreference) {
+        self.anim.set_motion(pref);
+        if pref == MotionPreference::Reduced {
+            self.closing_sidebar = None;
+            self.relayout();
+        }
+    }
+
+    /// True while any spring (sidebar, mode resize, button hover/press, pill, scroll) is in motion.
+    pub fn is_animating(&self) -> bool {
+        self.anim.is_animating()
+    }
+
+    /// True when the platform host should anchor the right window edge during resize (left sidebar).
+    pub fn anchor_right_during_resize(&self) -> bool {
+        self.anim.anchor_right
+    }
+
+    /// Advances all active UI springs by `dt_secs`. Returns `true` if another frame is needed.
+    pub fn step_animations(&mut self, dt_secs: f32) -> bool {
+        let (still, needs_relayout) = self.anim.step(dt_secs);
+        if !self.sidebar_was_open && self.anim.sidebar_t.value <= 0.004 {
+            self.closing_sidebar = None;
+        }
+        if needs_relayout {
+            self.relayout_from_springs();
+        } else {
+            self.window_size = self.anim.live_window_size(self.resolved_tree().window_size);
+        }
+        still
+    }
+
     /// Tells `UiSession` that the platform host renders open popups in a separate floating window.
     pub fn set_external_popup(&mut self, enabled: bool) {
         self.external_popup = enabled;
@@ -117,9 +167,17 @@ impl<A: MakoApp> UiSession<A> {
     }
 
     pub fn cancel_pointer_press(&mut self) -> bool {
-        let changed = self.pressed_button.is_some() || self.pressed_traffic.is_some();
-        self.pressed_button = None;
+        let prev_p = self.pressed_button.take();
+        let changed = prev_p.is_some() || self.pressed_traffic.is_some();
         self.pressed_traffic = None;
+        if changed {
+            self.anim.sync_button_targets(
+                self.hovered_button.as_deref(),
+                self.hovered_button.as_deref(),
+                prev_p.as_deref(),
+                None,
+            );
+        }
         changed
     }
 
@@ -136,28 +194,11 @@ impl<A: MakoApp> UiSession<A> {
     }
 
     pub fn sidebar_scroll(&self) -> f32 {
-        self.sidebar_scroll
+        self.anim.scroll_y.value
     }
 
     pub fn sidebar_max_scroll(&self) -> f32 {
         self.resolved_tree().sidebar_max_scroll
-    }
-
-    pub fn handle_scroll(&mut self, point: Point, delta_lines: f32) -> bool {
-        let tree = self.resolved_tree();
-        let Some(vp) = tree.sidebar_viewport else {
-            return false;
-        };
-        if !vp.contains(point) || tree.sidebar_max_scroll <= 0.5 {
-            return false;
-        }
-        let next = (self.sidebar_scroll - delta_lines * 32.0).clamp(0.0, tree.sidebar_max_scroll);
-        if (next - self.sidebar_scroll).abs() < 0.25 {
-            return false;
-        }
-        self.sidebar_scroll = next;
-        self.relayout();
-        true
     }
 
     pub fn resolved_tree(&self) -> &ResolvedTree<A::Message> {
@@ -226,7 +267,7 @@ impl<A: MakoApp> UiSession<A> {
     pub fn set_theme(&mut self, id: ThemeId) {
         self.theme = ThemeSpec::resolve(id, self.theme.mode, self.theme.quality);
         self.user_resized = false;
-        self.relayout();
+        self.relayout_with_snap(true);
     }
 
     pub fn set_color_mode(&mut self, mode: ColorMode) {
@@ -245,6 +286,7 @@ impl<A: MakoApp> UiSession<A> {
         }
         self.user_resized = true;
         self.window_size = size;
+        self.anim.set_target_window_size(size, true);
         self.relayout();
     }
 
@@ -254,10 +296,12 @@ impl<A: MakoApp> UiSession<A> {
 
     pub fn dispatch(&mut self, msg: A::Message) {
         let cmds = self.app.update(msg);
+        let mut theme_changed = false;
         for cmd in cmds {
             match cmd {
                 Command::SetTheme(id) => {
                     self.theme = ThemeSpec::resolve(id, self.theme.mode, self.theme.quality);
+                    theme_changed = true;
                 }
                 Command::SetColorMode(mode) => {
                     self.theme = ThemeSpec::resolve(self.theme.id, mode, self.theme.quality);
@@ -269,142 +313,7 @@ impl<A: MakoApp> UiSession<A> {
             }
         }
         self.user_resized = false;
-        self.relayout();
-    }
-
-    pub fn handle_pointer_leave(&mut self) -> bool {
-        let changed = self.hovered_button.is_some()
-            || self.hovered_traffic.is_some()
-            || self.hovered_menu_row.is_some();
-        self.hovered_button = None;
-        self.hovered_traffic = None;
-        self.hovered_menu_row = None;
-        changed
-    }
-
-    pub fn handle_pointer_move(&mut self, point: Point) -> bool {
-        if !self.external_popup
-            && let Some(menu) = self.open_menu()
-        {
-            let new_row = menu.rows.iter().position(|(r, item)| {
-                matches!(item, MenuItem::Action { enabled: true, .. }) && r.contains(point)
-            });
-            let changed = self.hovered_menu_row != new_row;
-            self.hovered_menu_row = new_row;
-            return changed;
-        }
-        let next_traffic = self.resolved_tree().hit_traffic_light(point);
-        let next_btn = if next_traffic.is_some() {
-            None
-        } else {
-            self.resolved_tree().hit_button(point).map(|(id, _)| id)
-        };
-        let changed = self.hovered_traffic != next_traffic || self.hovered_button != next_btn;
-        self.hovered_traffic = next_traffic;
-        self.hovered_button = next_btn;
-        changed
-    }
-
-    pub fn handle_left_down(&mut self, point: Point) -> bool {
-        if !self.external_popup
-            && let Some(menu) = self.open_menu()
-        {
-            if let Some((idx, _)) = menu.rows.iter().enumerate().find(|(_, (r, item))| {
-                matches!(item, MenuItem::Action { enabled: true, .. }) && r.contains(point)
-            }) {
-                return self.select_popup_row(idx);
-            }
-            self.dismiss_popup();
-            return true;
-        }
-        if let Some(traffic) = self.resolved_tree().hit_traffic_light(point) {
-            self.pressed_traffic = Some(traffic);
-            self.pressed_button = None;
-            return true;
-        }
-        let hit = self.resolved_tree().hit_button(point).map(|(id, _)| id);
-        let changed = self.pressed_button != hit || self.pressed_traffic.is_some();
-        self.pressed_traffic = None;
-        self.pressed_button = hit;
-        changed
-    }
-
-    pub fn handle_left_up(&mut self, point: Point) -> bool {
-        if let Some(pressed_t) = self.pressed_traffic.take() {
-            if self.resolved_tree().hit_traffic_light(point) == Some(pressed_t) {
-                match pressed_t {
-                    TrafficButton::Close => self.pending_commands.push(Command::Quit),
-                    TrafficButton::Minimize => self.pending_commands.push(Command::Minimize),
-                    TrafficButton::Zoom => {}
-                }
-            }
-            return true;
-        }
-        let Some(pressed) = self.pressed_button.take() else {
-            return false;
-        };
-        if let Some(hit) = self.resolved_tree().hit_button_full(point)
-            && hit.id == pressed
-        {
-            if let Some(menu) = hit.opens_menu {
-                self.active_popup = Some(ActivePopup {
-                    anchor: PopupAnchor::BelowRect(hit.rect),
-                    menu,
-                });
-                self.hovered_menu_row = None;
-            } else {
-                self.dispatch(hit.on_press);
-            }
-        }
-        true
-    }
-
-    pub fn handle_right_click(&mut self, point: Point) -> bool {
-        let Some(menu) = self.resolved_tree().context_menu.clone() else {
-            return false;
-        };
-        if menu.items.is_empty() {
-            return false;
-        }
-        self.pressed_button = None;
-        self.pressed_traffic = None;
-        self.active_popup = Some(ActivePopup {
-            anchor: PopupAnchor::Cursor(point),
-            menu,
-        });
-        self.hovered_menu_row = None;
-        true
-    }
-
-    pub fn handle_key(&mut self, event: KeyEvent) -> bool {
-        if self.active_popup.is_some() {
-            match event.key {
-                Key::Escape => return self.dismiss_popup(),
-                Key::ArrowDown => return self.step_popup_focus(1),
-                Key::ArrowUp => return self.step_popup_focus(-1),
-                Key::Enter => {
-                    if let Some(idx) = self.hovered_menu_row {
-                        return self.select_popup_row(idx);
-                    }
-                    return self.dismiss_popup();
-                }
-                _ => {}
-            }
-        }
-        if let Some(msg) = self.app.on_key(event) {
-            self.dismiss_popup();
-            self.dispatch(msg);
-            return true;
-        }
-        false
-    }
-
-    pub fn handle_paste(&mut self, text: String) -> bool {
-        if let Some(msg) = self.app.on_paste(text) {
-            self.dispatch(msg);
-            return true;
-        }
-        false
+        self.relayout_with_snap(theme_changed);
     }
 
     /// Builds the current frame's `PaintList`, localized dirty rects, and any needed window resize.
@@ -416,6 +325,7 @@ impl<A: MakoApp> UiSession<A> {
             self.open_menu()
         };
         let tree = self.resolved_tree();
+        let live_size = self.window_size;
         let state = InteractionState {
             active_window: self.active_window,
             hovered_button: self.hovered_button.as_deref(),
@@ -424,6 +334,9 @@ impl<A: MakoApp> UiSession<A> {
             pressed_traffic: self.pressed_traffic,
             inline_popup,
             hovered_menu_row: self.hovered_menu_row,
+            anim: &self.anim,
+            live_window_size: live_size,
+            sidebar_t: self.anim.sidebar_t.value,
         };
         let paint_list = build_paint_list(tree, &self.theme, &state);
         let dirty_rects = compute_dirty_rects(self.last_paint.as_ref(), &paint_list);
@@ -444,53 +357,91 @@ impl<A: MakoApp> UiSession<A> {
             dirty_rects,
             shadow_dirty,
             resize_window_to,
+            animating: self.is_animating(),
         }
     }
 
-    fn step_popup_focus(&mut self, delta: isize) -> bool {
-        let Some(popup) = &self.active_popup else {
-            return false;
-        };
-        let enabled: Vec<usize> = popup
-            .menu
-            .items
-            .iter()
-            .enumerate()
-            .filter_map(|(i, it)| matches!(it, MenuItem::Action { enabled: true, .. }).then_some(i))
-            .collect();
-        if enabled.is_empty() {
-            return false;
+    pub(crate) fn sync_sidebar_pill(&mut self) {
+        if let Some(tree) = &self.last_tree {
+            self.anim
+                .sync_sidebar_pill(tree, self.hovered_button.as_deref());
         }
-        let next = match self
-            .hovered_menu_row
-            .and_then(|c| enabled.iter().position(|&i| i == c))
-        {
-            None => {
-                if delta > 0 {
-                    enabled[0]
-                } else {
-                    *enabled.last().unwrap()
-                }
-            }
-            Some(pos) => {
-                enabled[(pos as isize + delta).rem_euclid(enabled.len() as isize) as usize]
-            }
-        };
-        self.hovered_menu_row = Some(next);
-        true
     }
 
-    fn relayout(&mut self) {
+    pub(crate) fn relayout(&mut self) {
+        self.relayout_with_snap(false);
+    }
+
+    fn relayout_with_snap(&mut self, snap_window: bool) {
         let ctx = ViewContext {
             theme: &self.theme,
             locale: self.locale,
             window_size: self.window_size,
         };
-        let root = self.app.view(&ctx);
+        let mut root = self.app.view(&ctx);
+        let mut want_sidebar_open = false;
+        if let Element::WindowScaffold(ref mut sc) = root {
+            if let Some(sb) = &sc.sidebar {
+                want_sidebar_open = true;
+                self.closing_sidebar = Some(ClosingSidebar {
+                    width: sc.sidebar_width,
+                    header: sc.sidebar_header.as_deref().cloned(),
+                    body: (**sb).clone(),
+                });
+            } else if self.sidebar_was_open
+                && self.anim.motion == MotionPreference::Standard
+                && self.anim.sidebar_t.value > 0.01
+                && let Some(cached) = &self.closing_sidebar
+            {
+                sc.sidebar_width = cached.width;
+                sc.sidebar_header = cached.header.clone().map(Box::new);
+                sc.sidebar = Some(Box::new(cached.body.clone()));
+            }
+        }
+        self.sidebar_was_open = want_sidebar_open;
+        self.anim
+            .set_sidebar_open(want_sidebar_open, self.layout_initialized);
+
+        let sb_t = self.anim.sidebar_t.value;
         let req = self.user_resized.then_some(self.window_size);
-        let tree = resolve_tree(&root, &self.theme, req, self.sidebar_scroll);
-        self.sidebar_scroll = tree.sidebar_scroll;
-        self.window_size = tree.window_size;
+        let tree = resolve_tree(&root, &self.theme, req, self.anim.scroll_y.value, sb_t);
+        self.anim.clamp_scroll(tree.sidebar_max_scroll);
+
+        // When sidebar_t is driving width, snap win_w directly to the spring-solved tree width so
+        // sidebar_t and win_w never double-ease against each other.
+        let snap_size = snap_window || self.anim.sidebar_t.is_moving() || self.user_resized;
+        self.anim
+            .set_target_window_size(tree.window_size, snap_size);
+        self.window_size = self.anim.live_window_size(tree.window_size);
         self.last_tree = Some(tree);
+        self.sync_sidebar_pill();
+    }
+
+    fn relayout_from_springs(&mut self) {
+        let ctx = ViewContext {
+            theme: &self.theme,
+            locale: self.locale,
+            window_size: self.window_size,
+        };
+        let mut root = self.app.view(&ctx);
+        if let Element::WindowScaffold(ref mut sc) = root
+            && sc.sidebar.is_none()
+            && self.anim.sidebar_t.value > 0.004
+            && let Some(cached) = &self.closing_sidebar
+        {
+            sc.sidebar_width = cached.width;
+            sc.sidebar_header = cached.header.clone().map(Box::new);
+            sc.sidebar = Some(Box::new(cached.body.clone()));
+        }
+        let sb_t = self.anim.sidebar_t.value;
+        let req = self.user_resized.then_some(self.window_size);
+        let tree = resolve_tree(&root, &self.theme, req, self.anim.scroll_y.value, sb_t);
+        self.anim.clamp_scroll(tree.sidebar_max_scroll);
+        if self.anim.sidebar_t.is_moving() {
+            self.anim.set_target_window_size(tree.window_size, true);
+        }
+        self.window_size = self.anim.live_window_size(tree.window_size);
+        self.last_tree = Some(tree);
+        self.sync_sidebar_pill();
     }
 }

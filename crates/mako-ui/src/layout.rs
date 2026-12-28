@@ -23,24 +23,28 @@ pub(crate) struct TreeBuilder<M> {
     pub(crate) entries: Vec<(NodeId, bool, ResolvedKind<M>)>,
     pub(crate) context_menu: Option<ContextMenu<M>>,
     pub(crate) header_node: Option<NodeId>,
+    pub(crate) sidebar_frame_node: Option<NodeId>,
     pub(crate) sidebar_header_node: Option<NodeId>,
     pub(crate) sidebar_viewport_node: Option<NodeId>,
     pub(crate) sidebar_content_node: Option<NodeId>,
     pub(crate) sidebar_relocated_lights: bool,
+    pub(crate) sidebar_t: f32,
     pub(crate) in_sidebar_body: bool,
 }
 
 impl<M: Clone> TreeBuilder<M> {
-    fn new() -> Self {
+    fn new(sidebar_t: f32) -> Self {
         Self {
             taffy: TaffyTree::new(),
             entries: Vec::new(),
             context_menu: None,
             header_node: None,
+            sidebar_frame_node: None,
             sidebar_header_node: None,
             sidebar_viewport_node: None,
             sidebar_content_node: None,
             sidebar_relocated_lights: false,
+            sidebar_t: sidebar_t.clamp(0.0, 1.0),
             in_sidebar_body: false,
         }
     }
@@ -215,8 +219,9 @@ pub fn resolve_tree<M: Clone>(
     theme: &ThemeSpec,
     requested_size: Option<Size>,
     sidebar_scroll: f32,
+    sidebar_t: f32,
 ) -> ResolvedTree<M> {
-    let mut builder = TreeBuilder::new();
+    let mut builder = TreeBuilder::new(sidebar_t);
     let root_id = builder.build_element(root, theme);
 
     builder
@@ -257,6 +262,9 @@ pub fn resolve_tree<M: Clone>(
         .header_node
         .and_then(|id| offsets.get(&id).copied())
         .unwrap_or_else(|| Rect::new(0.0, 0.0, final_size.width, theme.chrome.titlebar_height));
+    let sidebar_frame_rect = builder
+        .sidebar_frame_node
+        .and_then(|id| offsets.get(&id).copied());
     let sidebar_header_rect = builder
         .sidebar_header_node
         .and_then(|id| offsets.get(&id).copied());
@@ -274,9 +282,10 @@ pub fn resolve_tree<M: Clone>(
 
     let (tl_x, tl_y) = if builder.sidebar_relocated_lights {
         let inset = theme.chrome.sidebar_outer_margin;
+        let t = builder.sidebar_t;
         (
-            inset.left + GG_SIDEBAR_TRAFFIC_INSET,
-            inset.top + GG_SIDEBAR_TRAFFIC_INSET,
+            GG_TRAFFIC_LEFT + (inset.left + GG_SIDEBAR_TRAFFIC_INSET - GG_TRAFFIC_LEFT) * t,
+            GG_TRAFFIC_TOP + (inset.top + GG_SIDEBAR_TRAFFIC_INSET - GG_TRAFFIC_TOP) * t,
         )
     } else if theme.chrome.separate_titlebar {
         (
@@ -329,6 +338,7 @@ pub fn resolve_tree<M: Clone>(
         preferred_size,
         window_radius: theme.chrome.window_radius,
         header_rect,
+        sidebar_frame_rect,
         sidebar_header_rect,
         sidebar_viewport,
         sidebar_scroll: clamped_scroll,

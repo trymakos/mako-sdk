@@ -6,7 +6,9 @@ mod snapshot;
 
 use std::path::Path;
 
-use mako_core::{Color, ColorMode, Locale, Point, QualityTier, Rect, Size, ThemeId};
+use mako_core::{
+    Color, ColorMode, Locale, MotionPreference, Point, QualityTier, Rect, Size, ThemeId,
+};
 use mako_theme::ThemeSpec;
 use mako_ui::{
     Command, FrameOutput, HitZone, Key, KeyEvent, MakoApp, MenuItem, Modifiers, TrafficButton,
@@ -20,15 +22,37 @@ pub struct TestHarness<A: MakoApp> {
 
 impl<A: MakoApp> TestHarness<A> {
     pub fn new(app: A) -> Self {
-        Self {
-            session: UiSession::new(
-                app,
-                ThemeId::GoldenGate,
-                ColorMode::Dark,
-                QualityTier::Balanced,
-                Locale::EnUs,
-            ),
+        let mut session = UiSession::new(
+            app,
+            ThemeId::GoldenGate,
+            ColorMode::Dark,
+            QualityTier::Balanced,
+            Locale::EnUs,
+        );
+        session.set_motion_preference(MotionPreference::Reduced);
+        Self { session }
+    }
+
+    pub fn set_motion_preference(&mut self, pref: MotionPreference) {
+        self.session.set_motion_preference(pref);
+    }
+
+    pub fn is_animating(&self) -> bool {
+        self.session.is_animating()
+    }
+
+    pub fn step_animations(&mut self, dt_secs: f32) -> bool {
+        self.session.step_animations(dt_secs)
+    }
+
+    /// Advances active springs at 120 Hz until settled; returns the number of frames animated.
+    pub fn settle_animations(&mut self) -> usize {
+        let mut frames = 0;
+        while self.session.step_animations(1.0 / 120.0) {
+            frames += 1;
+            assert!(frames < 360, "animations failed to settle within 3 seconds");
         }
+        frames
     }
 
     pub fn app(&self) -> &A {

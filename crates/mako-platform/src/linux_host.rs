@@ -1,5 +1,6 @@
 use std::num::NonZeroU32;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use mako_core::{Point, Size};
 use mako_render_cpu::CpuRenderer;
@@ -35,6 +36,7 @@ pub(crate) fn run_linux_app<A: MakoApp + 'static>(app: A, config: RunConfig) -> 
         clipboard: arboard::Clipboard::new().ok(),
         needs_redraw: true,
         surface_needs_present: true,
+        last_anim_step: None,
     };
 
     event_loop
@@ -52,6 +54,7 @@ struct LinuxHost<A: MakoApp> {
     clipboard: Option<arboard::Clipboard>,
     needs_redraw: bool,
     surface_needs_present: bool,
+    last_anim_step: Option<Instant>,
 }
 
 impl<A: MakoApp> LinuxHost<A> {
@@ -252,6 +255,31 @@ impl<A: MakoApp> ApplicationHandler for LinuxHost<A> {
             && let Some(w) = &self.window
         {
             w.request_redraw();
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.session.is_animating() {
+            let now = Instant::now();
+            let dt = self.last_anim_step.replace(now).map_or(1.0 / 60.0, |p| {
+                now.saturating_duration_since(p)
+                    .as_secs_f32()
+                    .clamp(0.001, 0.05)
+            });
+            let still = self.session.step_animations(dt);
+            self.needs_redraw = true;
+            if let Some(w) = &self.window {
+                w.request_redraw();
+            }
+            if still {
+                event_loop.set_control_flow(ControlFlow::WaitUntil(now + Duration::from_millis(8)));
+            } else {
+                self.last_anim_step = None;
+                event_loop.set_control_flow(ControlFlow::Wait);
+            }
+        } else {
+            self.last_anim_step = None;
+            event_loop.set_control_flow(ControlFlow::Wait);
         }
     }
 }

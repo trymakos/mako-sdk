@@ -1,11 +1,12 @@
 use std::ffi::c_void;
 use std::ptr::null_mut;
 
-use windows_sys::Win32::Foundation::{GlobalFree, HANDLE, HWND, RECT};
+use windows_sys::Win32::Foundation::{GlobalFree, HANDLE, HWND, POINT, RECT, SIZE};
 use windows_sys::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
-    DeleteDC, DeleteObject, GetMonitorInfoW, GetWindowRgnBox, HBITMAP, HDC, HGDIOBJ,
-    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, SelectObject, SetWindowRgn,
+    AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
+    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC,
+    GetMonitorInfoW, GetWindowRgnBox, HBITMAP, HDC, HGDIOBJ, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    MonitorFromWindow, ReleaseDC, SelectObject, SetWindowRgn,
 };
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
@@ -16,6 +17,10 @@ use windows_sys::Win32::System::Memory::{
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, ULW_ALPHA, UPDATELAYEREDWINDOWINFO,
+    UpdateLayeredWindowIndirect,
 };
 
 const CF_UNICODETEXT: u32 = 13;
@@ -136,6 +141,65 @@ pub(crate) fn clear_window_region(hwnd: HWND) {
     unsafe {
         if GetWindowRgnBox(hwnd, &mut rc) != 0 {
             SetWindowRgn(hwnd, null_mut(), 0);
+        }
+    }
+}
+
+/// Presents a premultiplied BGRA DIB onto a layered Win32 HWND via `UpdateLayeredWindowIndirect`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn present_layered_surface(
+    hwnd: HWND,
+    mem_dc: HDC,
+    dst_x: i32,
+    dst_y: i32,
+    width: i32,
+    height: i32,
+    dirty_rc: Option<&RECT>,
+    fallback_resize: bool,
+) {
+    let dst_pt = POINT { x: dst_x, y: dst_y };
+    let src_pt = POINT { x: 0, y: 0 };
+    let size = SIZE {
+        cx: width,
+        cy: height,
+    };
+    let blend = BLENDFUNCTION {
+        BlendOp: AC_SRC_OVER as u8,
+        BlendFlags: 0,
+        SourceConstantAlpha: 255,
+        AlphaFormat: AC_SRC_ALPHA as u8,
+    };
+    // SAFETY: Passes screen DC to `UpdateLayeredWindowIndirect` and releases it immediately.
+    unsafe {
+        let screen_dc = GetDC(null_mut());
+        let info = UPDATELAYEREDWINDOWINFO {
+            cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
+            hdcDst: screen_dc,
+            pptDst: &dst_pt,
+            psize: &size,
+            hdcSrc: mem_dc,
+            pptSrc: &src_pt,
+            crKey: 0,
+            pblend: &blend,
+            dwFlags: ULW_ALPHA,
+            prcDirty: dirty_rc.map_or(std::ptr::null(), std::ptr::from_ref),
+        };
+        let ok = UpdateLayeredWindowIndirect(hwnd, &info);
+        if ok == 0 && fallback_resize {
+            SetWindowPos(
+                hwnd,
+                null_mut(),
+                dst_x,
+                dst_y,
+                width,
+                height,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+            clear_window_region(hwnd);
+            UpdateLayeredWindowIndirect(hwnd, &info);
+        }
+        if !screen_dc.is_null() {
+            ReleaseDC(null_mut(), screen_dc);
         }
     }
 }
