@@ -4,6 +4,7 @@ use taffy::prelude::{
     AlignItems, Dimension, Display, FlexDirection, JustifyContent, LengthPercentageAuto, NodeId,
     Size as TaffySize, Style, length,
 };
+use taffy::{Overflow, Point as TaffyPoint};
 
 use crate::element::WindowScaffold;
 use crate::layout::{TreeBuilder, to_taffy_margin, to_taffy_rect};
@@ -56,9 +57,9 @@ impl<M: Clone> TreeBuilder<M> {
                     align_items: AlignItems::CENTER,
                     size: TaffySize {
                         width: Dimension::auto(),
-                        height: length(chrome.header_btn_size + 6.0),
+                        height: length(chrome.header_btn_size + 10.0),
                     },
-                    padding: to_taffy_rect(Edges::new(3.0, 8.0, 3.0, 72.0)),
+                    padding: to_taffy_rect(Edges::new(3.0, 8.0, 7.0, 72.0)),
                     flex_shrink: 0.0,
                     ..Style::default()
                 },
@@ -69,7 +70,11 @@ impl<M: Clone> TreeBuilder<M> {
         sb_children.push(sb_hdr_id);
 
         if let Some(sidebar) = &scaffold.sidebar {
+            self.in_sidebar_body = true;
             let sb_body_child = self.build_element(sidebar, theme);
+            self.in_sidebar_body = false;
+            self.sidebar_content_node = Some(sb_body_child);
+
             let sb_body_wrap = self
                 .taffy
                 .new_with_children(
@@ -82,12 +87,18 @@ impl<M: Clone> TreeBuilder<M> {
                             width: LengthPercentageAuto::auto(),
                             height: length(0.0),
                         },
-                        padding: to_taffy_rect(Edges::new(4.0, 8.0, 8.0, 8.0)),
+                        overflow: TaffyPoint {
+                            x: Overflow::Visible,
+                            y: Overflow::Hidden,
+                        },
+                        margin: to_taffy_margin(Edges::new(0.0, 0.0, 10.0, 0.0)),
+                        padding: to_taffy_rect(Edges::new(2.0, 6.0, 2.0, 6.0)),
                         ..Style::default()
                     },
                     &[sb_body_child],
                 )
                 .expect("sidebar body wrapper");
+            self.sidebar_viewport_node = Some(sb_body_wrap);
             sb_children.push(sb_body_wrap);
         }
 
@@ -108,8 +119,8 @@ impl<M: Clone> TreeBuilder<M> {
                 &sb_children,
             )
             .expect("taffy sidebar");
-        self.sidebar_frame_node = Some(sb_id);
-        self.entries.push((sb_id, ResolvedKind::SidebarFrame));
+        self.entries
+            .push((sb_id, false, ResolvedKind::SidebarFrame));
 
         let main_hdr = self.build_header_bar(scaffold, theme, false);
         let main_content = self.build_main_content(scaffold, theme, false);
@@ -137,7 +148,8 @@ impl<M: Clone> TreeBuilder<M> {
                 &[sb_id, main_col],
             )
             .expect("taffy root");
-        self.entries.push((root_id, ResolvedKind::WindowBackdrop));
+        self.entries
+            .push((root_id, false, ResolvedKind::WindowBackdrop));
         root_id
     }
 
@@ -164,6 +176,7 @@ impl<M: Clone> TreeBuilder<M> {
                 .expect("taffy titlebar");
             self.entries.push((
                 tb_id,
+                false,
                 ResolvedKind::Titlebar {
                     title: scaffold.title.clone(),
                 },
@@ -180,7 +193,11 @@ impl<M: Clone> TreeBuilder<M> {
             if let Some(sb_hdr) = &scaffold.sidebar_header {
                 sb_children.push(self.build_element(sb_hdr, theme));
             }
+            self.in_sidebar_body = true;
             let sb_body = self.build_element(sidebar, theme);
+            self.in_sidebar_body = false;
+            self.sidebar_content_node = Some(sb_body);
+
             let sb_wrap = self
                 .taffy
                 .new_with_children(
@@ -193,11 +210,16 @@ impl<M: Clone> TreeBuilder<M> {
                             width: LengthPercentageAuto::auto(),
                             height: length(0.0),
                         },
+                        overflow: TaffyPoint {
+                            x: Overflow::Visible,
+                            y: Overflow::Hidden,
+                        },
                         ..Style::default()
                     },
                     &[sb_body],
                 )
                 .expect("sb body");
+            self.sidebar_viewport_node = Some(sb_wrap);
             sb_children.push(sb_wrap);
             let sb_id = self
                 .taffy
@@ -221,8 +243,8 @@ impl<M: Clone> TreeBuilder<M> {
                     &sb_children,
                 )
                 .expect("taffy sidebar");
-            self.sidebar_frame_node = Some(sb_id);
-            self.entries.push((sb_id, ResolvedKind::SidebarFrame));
+            self.entries
+                .push((sb_id, false, ResolvedKind::SidebarFrame));
             body_children.push(sb_id);
         }
 
@@ -253,7 +275,8 @@ impl<M: Clone> TreeBuilder<M> {
                 &root_children,
             )
             .expect("taffy root");
-        self.entries.push((root_id, ResolvedKind::WindowBackdrop));
+        self.entries
+            .push((root_id, false, ResolvedKind::WindowBackdrop));
         root_id
     }
 

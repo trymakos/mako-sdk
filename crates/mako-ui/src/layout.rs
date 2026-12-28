@@ -20,12 +20,14 @@ const GG_SIDEBAR_TRAFFIC_INSET: f32 = 12.0;
 
 pub(crate) struct TreeBuilder<M> {
     pub(crate) taffy: TaffyTree<()>,
-    pub(crate) entries: Vec<(NodeId, ResolvedKind<M>)>,
+    pub(crate) entries: Vec<(NodeId, bool, ResolvedKind<M>)>,
     pub(crate) context_menu: Option<ContextMenu<M>>,
     pub(crate) header_node: Option<NodeId>,
     pub(crate) sidebar_header_node: Option<NodeId>,
-    pub(crate) sidebar_frame_node: Option<NodeId>,
+    pub(crate) sidebar_viewport_node: Option<NodeId>,
+    pub(crate) sidebar_content_node: Option<NodeId>,
     pub(crate) sidebar_relocated_lights: bool,
+    pub(crate) in_sidebar_body: bool,
 }
 
 impl<M: Clone> TreeBuilder<M> {
@@ -36,12 +38,15 @@ impl<M: Clone> TreeBuilder<M> {
             context_menu: None,
             header_node: None,
             sidebar_header_node: None,
-            sidebar_frame_node: None,
+            sidebar_viewport_node: None,
+            sidebar_content_node: None,
             sidebar_relocated_lights: false,
+            in_sidebar_body: false,
         }
     }
 
     pub(crate) fn build_element(&mut self, el: &Element<M>, theme: &ThemeSpec) -> NodeId {
+        let sb = self.in_sidebar_body;
         match el {
             Element::WindowScaffold(scaffold) => self.build_scaffold(scaffold, theme),
             Element::Stack(stack) => {
@@ -55,6 +60,9 @@ impl<M: Clone> TreeBuilder<M> {
                     width: length(stack.style.gap),
                     height: length(stack.style.gap),
                 };
+                if sb {
+                    style.flex_shrink = 0.0;
+                }
                 let children: Vec<NodeId> = stack
                     .children
                     .iter()
@@ -66,6 +74,7 @@ impl<M: Clone> TreeBuilder<M> {
                     .expect("taffy stack");
                 self.entries.push((
                     id,
+                    sb,
                     ResolvedKind::Container {
                         id: stack.id.clone(),
                     },
@@ -94,6 +103,7 @@ impl<M: Clone> TreeBuilder<M> {
                     .expect("taffy grid");
                 self.entries.push((
                     id,
+                    sb,
                     ResolvedKind::Container {
                         id: grid.id.clone(),
                     },
@@ -102,6 +112,9 @@ impl<M: Clone> TreeBuilder<M> {
             }
             Element::Button(btn) => {
                 let mut style = convert_style(btn.style);
+                if sb {
+                    style.flex_shrink = 0.0;
+                }
                 if btn.col_span > 1 {
                     style.grid_column = taffy::Line {
                         start: GridPlacement::Auto,
@@ -111,15 +124,20 @@ impl<M: Clone> TreeBuilder<M> {
                 let id = self.taffy.new_leaf(style).expect("taffy button");
                 self.entries.push((
                     id,
+                    sb,
                     ResolvedKind::Button {
                         id: btn.id.clone(),
                         label: btn.label.clone(),
+                        sublabel: btn.sublabel.clone(),
+                        left_tag: btn.left_tag.clone(),
                         icon: btn.icon,
                         role: btn.role,
                         font_size: btn.font_size,
                         font_weight: btn.font_weight,
+                        text_align: btn.text_align,
                         keypad_style: btn.keypad_style,
                         selected: btn.selected,
+                        disabled: btn.disabled,
                         circular: btn.circular,
                         opens_menu: btn.opens_menu.clone(),
                         on_press: btn.on_press.clone(),
@@ -129,12 +147,16 @@ impl<M: Clone> TreeBuilder<M> {
             }
             Element::Label(lbl) => {
                 let mut style = convert_style(lbl.style);
+                if sb {
+                    style.flex_shrink = 0.0;
+                }
                 if style.size.height == Dimension::auto() {
                     style.size.height = length((lbl.font_size * 1.35).ceil());
                 }
                 let id = self.taffy.new_leaf(style).expect("taffy label");
                 self.entries.push((
                     id,
+                    sb,
                     ResolvedKind::Label {
                         id: lbl.id.clone(),
                         text: lbl.text.clone(),
@@ -144,6 +166,7 @@ impl<M: Clone> TreeBuilder<M> {
                         secondary: lbl.secondary,
                         color_override: lbl.color_override,
                         fade_left: lbl.fade_left,
+                        ellipsis: lbl.ellipsis,
                         quantized_sizes: lbl.quantized_sizes,
                     },
                 ));
@@ -159,7 +182,20 @@ impl<M: Clone> TreeBuilder<M> {
                     .new_with_children(style, &[child])
                     .expect("taffy panel");
                 self.entries
-                    .push((id, ResolvedKind::Panel { role: panel.role }));
+                    .push((id, sb, ResolvedKind::Panel { role: panel.role }));
+                id
+            }
+            Element::Divider => {
+                let style = Style {
+                    size: TaffySize {
+                        width: Dimension::auto(),
+                        height: length(7.0),
+                    },
+                    flex_shrink: 0.0,
+                    ..Style::default()
+                };
+                let id = self.taffy.new_leaf(style).expect("taffy divider");
+                self.entries.push((id, sb, ResolvedKind::Divider));
                 id
             }
             Element::Spacer { grow } => {
@@ -173,11 +209,12 @@ impl<M: Clone> TreeBuilder<M> {
     }
 }
 
-/// Solves layout using `taffy` and derives both the natural preferred size and final bounds.
+/// Solves layout using `taffy`, computes scrollable sidebar extents, and returns final bounds.
 pub fn resolve_tree<M: Clone>(
     root: &Element<M>,
     theme: &ThemeSpec,
     requested_size: Option<Size>,
+    sidebar_scroll: f32,
 ) -> ResolvedTree<M> {
     let mut builder = TreeBuilder::new();
     let root_id = builder.build_element(root, theme);
@@ -223,9 +260,17 @@ pub fn resolve_tree<M: Clone>(
     let sidebar_header_rect = builder
         .sidebar_header_node
         .and_then(|id| offsets.get(&id).copied());
-    let sidebar_clip_rect = builder
-        .sidebar_frame_node
+    let sidebar_viewport = builder
+        .sidebar_viewport_node
         .and_then(|id| offsets.get(&id).copied());
+
+    let sidebar_max_scroll = match (sidebar_viewport, builder.sidebar_content_node) {
+        (Some(vp), Some(content_id)) => offsets
+            .get(&content_id)
+            .map_or(0.0, |c| (c.height - vp.height + 12.0).max(0.0)),
+        _ => 0.0,
+    };
+    let clamped_scroll = sidebar_scroll.clamp(0.0, sidebar_max_scroll);
 
     let (tl_x, tl_y) = if builder.sidebar_relocated_lights {
         let inset = theme.chrome.sidebar_outer_margin;
@@ -258,9 +303,16 @@ pub fn resolve_tree<M: Clone>(
     ];
 
     let mut nodes = Vec::with_capacity(builder.entries.len());
-    for (node_id, kind) in builder.entries {
-        if let Some(rect) = offsets.get(&node_id).copied() {
-            nodes.push(ResolvedNode { rect, kind });
+    for (node_id, in_sb, kind) in builder.entries {
+        if let Some(mut rect) = offsets.get(&node_id).copied() {
+            if in_sb && clamped_scroll > 0.0 {
+                rect.y -= clamped_scroll;
+            }
+            nodes.push(ResolvedNode {
+                rect,
+                in_sidebar_body: in_sb,
+                kind,
+            });
         }
     }
     nodes.sort_by_key(|n| match n.kind {
@@ -268,7 +320,8 @@ pub fn resolve_tree<M: Clone>(
         ResolvedKind::Titlebar { .. } | ResolvedKind::SidebarFrame => 1,
         ResolvedKind::Panel { .. } => 2,
         ResolvedKind::Container { .. } => 3,
-        ResolvedKind::Button { .. } | ResolvedKind::Label { .. } => 4,
+        ResolvedKind::Divider => 4,
+        ResolvedKind::Button { .. } | ResolvedKind::Label { .. } => 5,
     });
 
     ResolvedTree {
@@ -277,7 +330,9 @@ pub fn resolve_tree<M: Clone>(
         window_radius: theme.chrome.window_radius,
         header_rect,
         sidebar_header_rect,
-        sidebar_clip_rect,
+        sidebar_viewport,
+        sidebar_scroll: clamped_scroll,
+        sidebar_max_scroll,
         traffic_lights,
         nodes,
         context_menu: builder.context_menu,

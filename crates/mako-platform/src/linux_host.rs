@@ -223,6 +223,15 @@ impl<A: MakoApp> ApplicationHandler for LinuxHost<A> {
                     self.needs_redraw = true;
                 }
             }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let lines = match delta {
+                    winit::event::MouseScrollDelta::LineDelta(_, y) => y * 1.5,
+                    winit::event::MouseScrollDelta::PixelDelta(pos) => pos.y as f32 / 24.0,
+                };
+                if self.session.handle_scroll(self.cursor_pos, lines) {
+                    self.needs_redraw = true;
+                }
+            }
             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 if let Some(ev) = map_winit_key(&event.logical_key, self.modifiers)

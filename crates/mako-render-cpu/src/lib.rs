@@ -8,12 +8,15 @@ mod text;
 mod typeface;
 
 use mako_core::{Point, QualityTier, Rect};
-use mako_glass::{GlassProfile, GlassScratch, PixelClip, render_glass_panel, render_toolbar_glass};
+use mako_glass::{
+    GlassProfile, GlassScratch, PixelClip, TrafficLightSpec, draw_liquid_glass_orb,
+    render_glass_panel, render_toolbar_glass,
+};
 use mako_ui::{FontWeight, PaintCmd, PaintList};
 
 use crate::icons::draw_icon;
 use crate::sdf::{
-    BodyClip, draw_traffic_light, draw_window_body_shadow, fill_rounded_rect,
+    BodyClip, draw_overlay_scrollbar, draw_window_body_shadow, fill_rounded_rect,
     paint_outer_shadow_only, stroke_rounded_rect,
 };
 use crate::text::LazyFontCache;
@@ -299,6 +302,7 @@ fn draw_cmd(
             tokens,
             hovered,
             pressed,
+            disabled,
         } => {
             let r = scale_rect(*rect, origin, scale);
             render_toolbar_glass(
@@ -314,17 +318,53 @@ fn draw_cmd(
                 *tokens,
                 *hovered,
                 *pressed,
+                *disabled,
                 glass,
             );
         }
         PaintCmd::TrafficLight {
             rect,
-            color,
-            border,
-            glyph,
+            kind,
+            active_window,
+            show_glyph,
+            pressed,
+            disabled,
+            dark,
         } => {
             let r = scale_rect(*rect, origin, scale);
-            draw_traffic_light(pixels, stride, clip, r, *color, *border, *glyph, scale);
+            draw_liquid_glass_orb(
+                pixels,
+                stride,
+                clip,
+                r,
+                scale,
+                TrafficLightSpec {
+                    kind: *kind,
+                    active_window: *active_window,
+                    show_glyph: *show_glyph,
+                    pressed: *pressed,
+                    disabled: *disabled,
+                    dark_surface: *dark,
+                },
+            );
+        }
+        PaintCmd::OverlayScrollbar {
+            viewport,
+            scroll,
+            max_scroll,
+            color,
+        } => {
+            let vp = scale_rect(*viewport, origin, scale);
+            draw_overlay_scrollbar(
+                pixels,
+                stride,
+                clip,
+                vp,
+                *scroll * scale,
+                *max_scroll * scale,
+                *color,
+                scale,
+            );
         }
         PaintCmd::FillRoundedRect {
             rect,
@@ -392,6 +432,7 @@ fn draw_cmd(
             align,
             fade_left,
             fade_bg,
+            ellipsis,
             quantized_sizes,
         } => {
             let r = scale_rect(*rect, origin, scale);
@@ -407,6 +448,7 @@ fn draw_cmd(
                 *align,
                 *fade_left * scale,
                 *fade_bg,
+                *ellipsis,
                 *quantized_sizes,
                 scale,
             );

@@ -1,6 +1,5 @@
 use mako_core::{Color, Rect};
 use mako_glass::{PixelClip, rounded_rect_sdf as squircle_sdf};
-use mako_ui::TrafficGlyph;
 
 /// Optional continuous-squircle window-body silhouette clipping interior primitives to corners.
 #[derive(Debug, Clone, Copy)]
@@ -290,80 +289,44 @@ pub(crate) fn stroke_rounded_rect(
     }
 }
 
+/// Draws Mako's thin rounded vertical overlay scrollbar pill hugging the right edge of `viewport`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn draw_traffic_light(
+pub(crate) fn draw_overlay_scrollbar(
     pixels: &mut [u32],
     stride: usize,
     clip: PixelClip,
-    rect: Rect,
+    viewport: Rect,
+    scroll: f32,
+    max_scroll: f32,
     color: Color,
-    border: Color,
-    glyph: Option<TrafficGlyph>,
     scale: f32,
 ) {
-    let radius = rect.width.min(rect.height) * 0.5;
-    let cx = rect.x + rect.width * 0.5;
-    let cy = rect.y + rect.height * 0.5;
-    let sub = clip.intersect(rect.expand(2.0));
-    if sub.is_empty() {
+    if max_scroll <= 0.5 || viewport.height <= 12.0 * scale {
         return;
     }
-    let arm = radius * 0.48;
-    let stroke = (0.9 * scale).max(0.8);
-
-    for y in sub.y0..sub.y1 {
-        let py = y as f32 + 0.5;
-        let row = y as usize * stride;
-        for x in sub.x0..sub.x1 {
-            let px = x as f32 + 0.5;
-            let dx = px - cx;
-            let dy = py - cy;
-            let d = (dx * dx + dy * dy).sqrt() - radius;
-            if d >= 0.5 {
-                continue;
-            }
-            let idx = row + x as usize;
-            let cov = (0.5 - d).clamp(0.0, 1.0);
-            let mut out = blend_premul_over(pixels[idx], color, cov);
-            if d > -scale {
-                let edge_cov = (1.0 - (d + 0.5 * scale).abs() / scale.max(1.0)).clamp(0.0, 1.0);
-                out = blend_premul_over(out, border, edge_cov * cov);
-            }
-            if let Some(g) = glyph {
-                let (gd, glyph_color) = match g {
-                    TrafficGlyph::Close => {
-                        let d1 = seg_dist(dx, dy, -arm, -arm, arm, arm);
-                        let d2 = seg_dist(dx, dy, -arm, arm, arm, -arm);
-                        (
-                            d1.min(d2) - stroke * 0.65,
-                            Color::rgba(0x4D, 0x00, 0x00, 210),
-                        )
-                    }
-                    TrafficGlyph::Minimize => (
-                        seg_dist(dx, dy, -arm, 0.0, arm, 0.0) - stroke * 0.65,
-                        Color::rgba(0x6B, 0x38, 0x00, 220),
-                    ),
-                };
-                if gd < 0.5 {
-                    out = blend_premul_over(out, glyph_color, (0.5 - gd).clamp(0.0, 1.0));
-                }
-            }
-            pixels[idx] = out;
-        }
-    }
-}
-
-#[inline]
-fn seg_dist(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
-    let abx = bx - ax;
-    let aby = by - ay;
-    let len2 = abx * abx + aby * aby;
-    let t = if len2 > 0.0 {
-        (((px - ax) * abx + (py - ay) * aby) / len2).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let dx = px - (ax + abx * t);
-    let dy = py - (ay + aby * t);
-    (dx * dx + dy * dy).sqrt()
+    let pad = 3.0 * scale;
+    let track = (viewport.height - pad * 2.0).max(8.0 * scale);
+    let content = viewport.height + max_scroll;
+    let len = ((viewport.height / content) * track)
+        .clamp(26.0 * scale, track)
+        .round();
+    let ratio = (scroll / max_scroll).clamp(0.0, 1.0);
+    let thumb_w = (5.5 * scale).round().max(3.0);
+    let thumb = Rect::new(
+        (viewport.right() - thumb_w - 2.0 * scale).round(),
+        (viewport.y + pad + ratio * (track - len)).round(),
+        thumb_w,
+        len,
+    );
+    let pill_color = color.with_alpha(128);
+    fill_rounded_rect(
+        pixels,
+        stride,
+        clip,
+        None,
+        thumb,
+        thumb_w * 0.5,
+        pill_color,
+        pill_color,
+    );
 }

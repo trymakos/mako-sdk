@@ -18,15 +18,20 @@ pub enum ResolvedKind<M> {
     Panel {
         role: SurfaceRole,
     },
+    Divider,
     Button {
         id: String,
         label: String,
+        sublabel: Option<String>,
+        left_tag: Option<String>,
         icon: Option<IconKind>,
         role: ButtonRole,
         font_size: f32,
         font_weight: FontWeight,
+        text_align: TextAlign,
         keypad_style: bool,
         selected: bool,
+        disabled: bool,
         circular: bool,
         opens_menu: Option<ContextMenu<M>>,
         on_press: M,
@@ -40,6 +45,7 @@ pub enum ResolvedKind<M> {
         secondary: bool,
         color_override: Option<Color>,
         fade_left: f32,
+        ellipsis: bool,
         quantized_sizes: Option<&'static [f32]>,
     },
     Container {
@@ -51,6 +57,7 @@ pub enum ResolvedKind<M> {
 #[derive(Debug, Clone)]
 pub struct ResolvedNode<M> {
     pub rect: Rect,
+    pub in_sidebar_body: bool,
     pub kind: ResolvedKind<M>,
 }
 
@@ -78,7 +85,9 @@ pub struct ResolvedTree<M> {
     pub window_radius: f32,
     pub header_rect: Rect,
     pub sidebar_header_rect: Option<Rect>,
-    pub sidebar_clip_rect: Option<Rect>,
+    pub sidebar_viewport: Option<Rect>,
+    pub sidebar_scroll: f32,
+    pub sidebar_max_scroll: f32,
     pub traffic_lights: [Rect; 3],
     pub nodes: Vec<ResolvedNode<M>>,
     pub context_menu: Option<ContextMenu<M>>,
@@ -135,16 +144,25 @@ impl<M: Clone> ResolvedTree<M> {
         })
     }
 
-    /// Hit-tests the topmost interactive button containing `point`.
+    /// Hit-tests the topmost enabled interactive button containing `point`.
     pub fn hit_button_full(&self, point: Point) -> Option<HitButton<M>> {
         self.nodes.iter().rev().find_map(|node| match &node.kind {
             ResolvedKind::Button {
                 id,
+                disabled,
                 circular,
                 opens_menu,
                 on_press,
                 ..
             } => {
+                if *disabled {
+                    return None;
+                }
+                if node.in_sidebar_body
+                    && self.sidebar_viewport.is_some_and(|vp| !vp.contains(point))
+                {
+                    return None;
+                }
                 let inside = if *circular {
                     point_in_circle(point, node.rect)
                 } else {
@@ -161,26 +179,31 @@ impl<M: Clone> ResolvedTree<M> {
         })
     }
 
-    /// Hit-tests the topmost interactive button and returns `(id, on_press)`.
+    /// Hit-tests the topmost enabled interactive button and returns `(id, on_press)`.
     pub fn hit_button(&self, point: Point) -> Option<(String, M)> {
         self.hit_button_full(point).map(|b| (b.id, b.on_press))
     }
 
-    /// Returns every button that falls outside the current window bounds (for headless assertions).
+    /// Returns every non-scrolling button that falls outside the current window bounds.
     pub fn clipped_buttons(&self) -> Vec<(String, Rect)> {
         let eps = 0.5;
         self.nodes
             .iter()
-            .filter_map(|node| match &node.kind {
-                ResolvedKind::Button { id, .. } => {
-                    let r = node.rect;
-                    let out = r.x < -eps
-                        || r.y < -eps
-                        || r.right() > self.window_size.width + eps
-                        || r.bottom() > self.window_size.height + eps;
-                    out.then(|| (id.clone(), r))
+            .filter_map(|node| {
+                if node.in_sidebar_body {
+                    return None;
                 }
-                _ => None,
+                match &node.kind {
+                    ResolvedKind::Button { id, .. } => {
+                        let r = node.rect;
+                        let out = r.x < -eps
+                            || r.y < -eps
+                            || r.right() > self.window_size.width + eps
+                            || r.bottom() > self.window_size.height + eps;
+                        out.then(|| (id.clone(), r))
+                    }
+                    _ => None,
+                }
             })
             .collect()
     }
@@ -193,10 +216,6 @@ impl<M: Clone> ResolvedTree<M> {
 }
 
 /// Computes popup geometry for any `ContextMenu`.
-///
-/// When `clamp_to_window` is `false` (used by floating OS popup windows), the menu keeps its full
-/// natural width (`224 DIP`) and places itself cleanly at `anchor` without clipping to a narrow
-/// parent window.
 pub fn resolve_popup<M: Clone>(
     menu: &ContextMenu<M>,
     anchor: PopupAnchor,
@@ -209,7 +228,7 @@ pub fn resolve_popup<M: Clone>(
     let pad = 6.0;
     let row_h = 26.0;
     let sep_h = 9.0;
-    let natural_w = 220.0_f32;
+    let natural_w = 224.0_f32;
     let width = if clamp_to_window {
         natural_w.min((window_size.width - 12.0).max(120.0))
     } else {

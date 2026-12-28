@@ -89,6 +89,7 @@ fn release_idle_caches_drops_glyph_and_glass_scratch_and_redraws_cleanly() {
                 align: TextAlign::Center,
                 fade_left: 0.0,
                 fade_bg: Color::rgb(0x1C, 0x1C, 0x1E),
+                ellipsis: false,
                 quantized_sizes: None,
             },
         ],
@@ -142,6 +143,7 @@ fn toolbar_glass_and_sdf_icons_render_visibly() {
                 tokens: ToolbarGlassTokens::new(true),
                 hovered: false,
                 pressed: false,
+                disabled: false,
             },
             PaintCmd::Icon {
                 rect: Rect::new(5.0, 5.0, 30.0, 30.0),
@@ -233,6 +235,7 @@ fn partial_dirty_rect_update_matches_full_redraw_pixel_for_pixel() {
                 align: TextAlign::Right,
                 fade_left: 24.0,
                 fade_bg: Color::rgb(0x1C, 0x1C, 0x1E),
+                ellipsis: false,
                 quantized_sizes: Some(&[48.0, 44.0, 40.0, 36.0, 32.0, 28.0, 26.0]),
             },
         ],

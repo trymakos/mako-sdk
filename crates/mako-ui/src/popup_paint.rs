@@ -175,6 +175,7 @@ pub(crate) fn append_popup_commands<M>(
                     align: TextAlign::Left,
                     fade_left: 0.0,
                     fade_bg: p.popup_bg,
+                    ellipsis: true,
                     quantized_sizes: None,
                 });
                 if let Some(sc) = shortcut {
@@ -191,6 +192,7 @@ pub(crate) fn append_popup_commands<M>(
                         align: TextAlign::Right,
                         fade_left: 0.0,
                         fade_bg: p.popup_bg,
+                        ellipsis: false,
                         quantized_sizes: None,
                     });
                 }

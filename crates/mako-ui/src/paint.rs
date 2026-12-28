@@ -1,7 +1,7 @@
 use mako_core::{Color, Rect, Size};
-use mako_glass::{GlassProfile, ToolbarGlassTokens};
+use mako_glass::{GlassProfile, ToolbarGlassTokens, TrafficLightOrbKind};
 
-use crate::events::{FontWeight, IconKind, TrafficGlyph};
+use crate::events::{FontWeight, IconKind};
 
 /// Horizontal text alignment inside a bounding rectangle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -39,12 +39,16 @@ pub enum PaintCmd {
         tokens: ToolbarGlassTokens,
         hovered: bool,
         pressed: bool,
+        disabled: bool,
     },
     TrafficLight {
         rect: Rect,
-        color: Color,
-        border: Color,
-        glyph: Option<TrafficGlyph>,
+        kind: TrafficLightOrbKind,
+        active_window: bool,
+        show_glyph: bool,
+        pressed: bool,
+        disabled: bool,
+        dark: bool,
     },
     FillRoundedRect {
         rect: Rect,
@@ -63,6 +67,12 @@ pub enum PaintCmd {
         width: f32,
         color: Color,
     },
+    OverlayScrollbar {
+        viewport: Rect,
+        scroll: f32,
+        max_scroll: f32,
+        color: Color,
+    },
     Icon {
         rect: Rect,
         icon: IconKind,
@@ -77,6 +87,7 @@ pub enum PaintCmd {
         align: TextAlign,
         fade_left: f32,
         fade_bg: Color,
+        ellipsis: bool,
         quantized_sizes: Option<&'static [f32]>,
     },
     PushClip(Rect),
@@ -94,6 +105,7 @@ impl PaintCmd {
             | Self::LinearGradientRoundedRect { rect, .. }
             | Self::Icon { rect, .. }
             | Self::Text { rect, .. } => Some(*rect),
+            Self::OverlayScrollbar { viewport, .. } => Some(*viewport),
             Self::StrokeRoundedRect { rect, width, .. } => Some(rect.expand(*width)),
             Self::PushClip(rect) => Some(*rect),
             Self::PopClip => None,

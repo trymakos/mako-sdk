@@ -7,5 +7,6 @@ publish.workspace = true
 
 [dependencies]
 mako-core.workspace = true
+mako-render-cpu.workspace = true
 mako-theme.workspace = true
 mako-ui.workspace = true

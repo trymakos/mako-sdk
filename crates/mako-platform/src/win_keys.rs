@@ -22,6 +22,7 @@ pub(crate) fn map_keydown(vk: u16, modifiers: Modifiers) -> Option<KeyEvent> {
         let ch = match vk {
             0x31 => Some("1"),
             0x32 => Some("2"),
+            0x33 => Some("3"),
             0x43 => Some("c"),
             0x48 => Some("h"),
             0x56 => Some("v"),

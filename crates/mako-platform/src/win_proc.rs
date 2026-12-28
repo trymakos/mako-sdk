@@ -11,8 +11,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, HTCAPTION, HTCLIENT,
     HTTRANSPARENT, PostQuitMessage, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, WA_INACTIVE,
     WM_ACTIVATE, WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_DPICHANGED,
-    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCHITTEST, WM_NCRBUTTONDOWN,
-    WM_NCRBUTTONUP, WM_RBUTTONDOWN, WM_SIZE,
+    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST,
+    WM_NCRBUTTONDOWN, WM_NCRBUTTONUP, WM_RBUTTONDOWN, WM_SIZE,
 };
 
 use crate::win_dib::clear_window_region;
@@ -93,6 +93,24 @@ pub(crate) unsafe extern "system" fn wnd_proc<A: MakoApp>(
             if let Ok(mut state) = cell.try_borrow_mut() {
                 state.tracking_leave = false;
                 if state.session.handle_pointer_leave() {
+                    state.needs_present = true;
+                }
+            }
+            0
+        }
+        WM_MOUSEWHEEL => {
+            let delta = ((wparam >> 16) as i16) as f32 / 120.0;
+            let mut pt = POINT {
+                x: unpack_xy(lparam).0,
+                y: unpack_xy(lparam).1,
+            };
+            // SAFETY: Converts screen-space wheel cursor coordinates into client pixels.
+            unsafe {
+                ScreenToClient(hwnd, &mut pt);
+            }
+            if let Ok(mut state) = cell.try_borrow_mut() {
+                let body_pt = state.client_px_to_body_dip(pt.x, pt.y);
+                if state.session.handle_scroll(body_pt, delta * 1.5) {
                     state.needs_present = true;
                 }
             }

@@ -11,6 +11,7 @@ mod popup_paint;
 mod resolved;
 mod runtime;
 mod scaffold;
+mod style;
 
 pub use element::{
     Align, Button, Element, Grid, Justify, Label, LayoutStyle, Panel, Stack, StackDir,

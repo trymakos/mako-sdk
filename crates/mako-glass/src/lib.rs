@@ -1,10 +1,11 @@
 #![forbid(unsafe_code)]
 
-//! Pure optical Liquid Glass engine and continuous G3 squircle geometry for Mako.
+//! Pure optical Liquid Glass engine, continuous G3 squircle geometry, and 3D glass traffic lights.
 
 pub mod blur;
 pub mod sdf;
 pub mod surface;
+pub mod traffic_light;
 
 use mako_core::Color;
 
@@ -13,9 +14,12 @@ pub use sdf::{
     CONTINUOUS_CORNER_SPAN, continuous_corner_mix, continuous_corner_span, rounded_rect_sdf,
     sdf_continuous_rect, sdf_continuous_rect_with_grad,
 };
-pub use surface::{render_glass_panel, render_toolbar_glass, stroke_specular_rim};
+pub use surface::{
+    draw_rounded_shadow, render_glass_panel, render_toolbar_glass, stroke_specular_rim,
+};
+pub use traffic_light::{TrafficLightOrbKind, TrafficLightSpec, draw_liquid_glass_orb};
 
-/// Optical glass parameters controlling blur radius, bevel refraction, and specular rim intensity.
+/// Optical glass parameters calibrated to Mako's Golden Gate `GlassProfile::default()`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GlassProfile {
     pub blur_radius: f32,
@@ -27,23 +31,23 @@ pub struct GlassProfile {
 impl Default for GlassProfile {
     fn default() -> Self {
         Self {
-            blur_radius: 1.25,
-            bevel_width: 14.0,
-            refraction_strength: 0.90,
-            rim_light_intensity: 0.85,
+            blur_radius: 1.2,
+            bevel_width: 24.0,
+            refraction_strength: 1.0,
+            rim_light_intensity: 1.0,
         }
     }
 }
 
-/// Canonical Golden Gate toolbar glass tokens (body tint, inner light line, glow, outer hairline).
+/// Canonical Golden Gate elevated glass toolbar button tokens (matched to Mako's `ThemeTokens`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ToolbarGlassTokens {
-    pub tint: Color,
-    pub line: Color,
-    pub glow: Color,
-    pub glow_depth: f32,
-    pub edge: Color,
-    pub edge_side: Color,
+    pub fill: Color,
+    pub hover: Color,
+    pub pressed: Color,
+    pub rim_top: Color,
+    pub rim_bottom: Color,
+    pub shadow: Color,
     pub dark: bool,
 }
 
@@ -51,22 +55,22 @@ impl ToolbarGlassTokens {
     pub const fn new(dark: bool) -> Self {
         if dark {
             Self {
-                tint: Color::rgba(0x48, 0x48, 0x48, 0x72),
-                line: Color::rgba(0xFF, 0xFF, 0xFF, 0x38),
-                glow: Color::rgba(0xFF, 0xFF, 0xFF, 0x16),
-                glow_depth: 7.0,
-                edge: Color::rgba(0x00, 0x00, 0x00, 0x24),
-                edge_side: Color::rgba(0x00, 0x00, 0x00, 0x32),
+                fill: Color::rgb(0x41, 0x41, 0x45),
+                hover: Color::rgb(0x4C, 0x4C, 0x50),
+                pressed: Color::rgb(0x58, 0x58, 0x5D),
+                rim_top: Color::rgba(0xFF, 0xFF, 0xFF, 0x28),
+                rim_bottom: Color::rgba(0x00, 0x00, 0x00, 0x18),
+                shadow: Color::rgba(0x00, 0x00, 0x00, 0x40),
                 dark: true,
             }
         } else {
             Self {
-                tint: Color::rgba(0xE3, 0xE3, 0xE3, 0x48),
-                line: Color::rgba(0xFF, 0xFF, 0xFF, 0xE6),
-                glow: Color::rgba(0xFF, 0xFF, 0xFF, 0x90),
-                glow_depth: 6.0,
-                edge: Color::rgba(0x00, 0x00, 0x00, 0x14),
-                edge_side: Color::rgba(0x00, 0x00, 0x00, 0x38),
+                fill: Color::rgb(0xFF, 0xFF, 0xFF),
+                hover: Color::rgb(0xF0, 0xF0, 0xF3),
+                pressed: Color::rgb(0xE2, 0xE2, 0xE7),
+                rim_top: Color::rgba(0x00, 0x00, 0x00, 0x14),
+                rim_bottom: Color::rgba(0x00, 0x00, 0x00, 0x1A),
+                shadow: Color::rgba(0x00, 0x00, 0x00, 0x26),
                 dark: false,
             }
         }

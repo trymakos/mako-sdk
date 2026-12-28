@@ -2,7 +2,11 @@
 
 //! Headless UI test harness for verifying Mako apps without opening real windows.
 
-use mako_core::{ColorMode, Locale, Point, QualityTier, Rect, Size, ThemeId};
+mod snapshot;
+
+use std::path::Path;
+
+use mako_core::{Color, ColorMode, Locale, Point, QualityTier, Rect, Size, ThemeId};
 use mako_theme::ThemeSpec;
 use mako_ui::{
     Command, FrameOutput, HitZone, Key, KeyEvent, MakoApp, MenuItem, Modifiers, TrafficButton,
@@ -85,6 +89,14 @@ impl<A: MakoApp> TestHarness<A> {
         self.session.set_active(active);
     }
 
+    pub fn scroll_at(&mut self, point: Point, delta_lines: f32) -> bool {
+        self.session.handle_scroll(point, delta_lines)
+    }
+
+    pub fn sidebar_max_scroll(&self) -> f32 {
+        self.session.sidebar_max_scroll()
+    }
+
     pub fn click(&mut self, id: &str) {
         let rect = self.rect(id);
         let center = Point::new(rect.x + rect.width * 0.5, rect.y + rect.height * 0.5);
@@ -150,6 +162,47 @@ impl<A: MakoApp> TestHarness<A> {
 
     pub fn render(&mut self) -> FrameOutput {
         self.session.render_frame()
+    }
+
+    pub fn move_pointer(&mut self, point: Point) -> bool {
+        self.session.handle_pointer_move(point)
+    }
+
+    pub fn hover(&mut self, id: &str) {
+        let rect = self.rect(id);
+        let center = Point::new(rect.x + rect.width * 0.5, rect.y + rect.height * 0.5);
+        let _ = self.session.handle_pointer_move(center);
+    }
+
+    pub fn hover_traffic_light(&mut self, button: TrafficButton) {
+        let r = self.traffic_light_rect(button);
+        let c = Point::new(r.x + r.width * 0.5, r.y + r.height * 0.5);
+        let _ = self.session.handle_pointer_move(c);
+    }
+
+    pub fn press_down(&mut self, id: &str) {
+        let rect = self.rect(id);
+        let center = Point::new(rect.x + rect.width * 0.5, rect.y + rect.height * 0.5);
+        let _ = self.session.handle_left_down(center);
+    }
+
+    /// Renders the full current window frame offline (with integrated shadow) and writes a PNG.
+    pub fn write_snapshot_png(
+        &mut self,
+        scale: f32,
+        backdrop: Color,
+        path: impl AsRef<Path>,
+    ) -> Result<(u32, u32), String> {
+        self.session.invalidate_full_frame();
+        let frame = self.session.render_frame();
+        let margin = self.session.theme().chrome.shadow_margin;
+        snapshot::write_window_snapshot_png(
+            &frame.paint_list,
+            margin,
+            scale,
+            backdrop,
+            path.as_ref(),
+        )
     }
 
     pub fn take_commands(&mut self) -> Vec<Command> {

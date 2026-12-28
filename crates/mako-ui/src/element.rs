@@ -1,114 +1,17 @@
-use mako_core::{Color, Edges};
+use mako_core::Color;
 use mako_theme::{ButtonRole, SurfaceRole};
 
 use crate::events::{ContextMenu, FontWeight, IconKind};
 use crate::paint::TextAlign;
-
-/// Stack layout axis.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum StackDir {
-    #[default]
-    Vertical,
-    Horizontal,
-}
-
-/// Cross-axis alignment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Align {
-    #[default]
-    Stretch,
-    Start,
-    Center,
-    End,
-}
-
-/// Main-axis justification.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Justify {
-    #[default]
-    Start,
-    Center,
-    End,
-    SpaceBetween,
-}
-
-/// Declarative layout constraints translated into `taffy::Style`.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct LayoutStyle {
-    pub width: Option<f32>,
-    pub height: Option<f32>,
-    pub min_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub padding: Edges,
-    pub margin: Edges,
-    pub gap: f32,
-    pub grow: f32,
-    pub align: Align,
-    pub justify: Justify,
-}
-
-impl LayoutStyle {
-    pub fn width(mut self, w: f32) -> Self {
-        self.width = Some(w);
-        self
-    }
-
-    pub fn height(mut self, h: f32) -> Self {
-        self.height = Some(h);
-        self
-    }
-
-    pub fn min_width(mut self, w: f32) -> Self {
-        self.min_width = Some(w);
-        self
-    }
-
-    pub fn min_height(mut self, h: f32) -> Self {
-        self.min_height = Some(h);
-        self
-    }
-
-    pub fn padding(mut self, p: Edges) -> Self {
-        self.padding = p;
-        self
-    }
-
-    pub fn margin(mut self, m: Edges) -> Self {
-        self.margin = m;
-        self
-    }
-
-    pub fn gap(mut self, g: f32) -> Self {
-        self.gap = g;
-        self
-    }
-
-    pub fn grow(mut self, factor: f32) -> Self {
-        self.grow = factor;
-        self
-    }
-
-    pub fn align(mut self, a: Align) -> Self {
-        self.align = a;
-        self
-    }
-
-    pub fn justify(mut self, j: Justify) -> Self {
-        self.justify = j;
-        self
-    }
-}
+pub use crate::style::{Align, Justify, LayoutStyle, StackDir};
 
 /// Top-level semantic window layout arranged dynamically by the active `ThemeSpec::chrome`.
 #[derive(Debug, Clone)]
 pub struct WindowScaffold<M> {
     pub title: String,
     pub toolbar: Option<Box<Element<M>>>,
-    /// Left-aligned header slot next to traffic lights (when sidebar is closed).
     pub header_left: Option<Box<Element<M>>>,
-    /// Right-aligned header slot (always at top-right of the main window pane).
     pub header_right: Option<Box<Element<M>>>,
-    /// Top-right controls inside the open sidebar header (e.g., Trash + Sidebar toggle).
     pub sidebar_header: Option<Box<Element<M>>>,
     pub sidebar: Option<Box<Element<M>>>,
     pub sidebar_width: f32,
@@ -184,17 +87,23 @@ pub struct Grid<M> {
     pub children: Vec<Element<M>>,
 }
 
-/// Semantic interactive button.
+/// Semantic interactive button, list row, or readout card.
 #[derive(Debug, Clone)]
 pub struct Button<M> {
     pub id: String,
     pub label: String,
+    /// Optional top secondary line (used by 2-line sidebar `ListRow` entries).
+    pub sublabel: Option<String>,
+    /// Optional left semantic tag (used by `Card` rows such as `HEX`/`DEC`/`OCT`/`BIN`).
+    pub left_tag: Option<String>,
     pub icon: Option<IconKind>,
     pub role: ButtonRole,
     pub font_size: f32,
     pub font_weight: FontWeight,
+    pub text_align: TextAlign,
     pub keypad_style: bool,
     pub selected: bool,
+    pub disabled: bool,
     pub circular: bool,
     pub col_span: u16,
     pub opens_menu: Option<ContextMenu<M>>,
@@ -213,11 +122,12 @@ pub struct Label {
     pub secondary: bool,
     pub color_override: Option<Color>,
     pub fade_left: f32,
+    pub ellipsis: bool,
     pub quantized_sizes: Option<&'static [f32]>,
     pub style: LayoutStyle,
 }
 
-/// Styled container surface (`Window`, `Glass`, `Inset`, `Popup`).
+/// Styled container surface (`Window`, `Glass`, `Inset`, `Popup`, `Card`).
 #[derive(Debug, Clone)]
 pub struct Panel<M> {
     pub id: Option<String>,
@@ -235,6 +145,7 @@ pub enum Element<M> {
     Button(Button<M>),
     Label(Label),
     Panel(Panel<M>),
+    Divider,
     Spacer { grow: f32 },
 }
 
@@ -278,12 +189,16 @@ impl<M> Element<M> {
         Button {
             id: id.into(),
             label: label.into(),
+            sublabel: None,
+            left_tag: None,
             icon: None,
             role: ButtonRole::Secondary,
             font_size: 16.0,
             font_weight: FontWeight::Regular,
+            text_align: TextAlign::Center,
             keypad_style: false,
             selected: false,
+            disabled: false,
             circular: false,
             col_span: 1,
             opens_menu: None,
@@ -299,6 +214,10 @@ impl<M> Element<M> {
             style: LayoutStyle::default(),
             child: Box::new(child),
         }
+    }
+
+    pub fn divider() -> Self {
+        Self::Divider
     }
 
     pub fn spacer(grow: f32) -> Self {
@@ -344,6 +263,16 @@ impl<M> Grid<M> {
 }
 
 impl<M> Button<M> {
+    pub fn sublabel(mut self, text: impl Into<String>) -> Self {
+        self.sublabel = Some(text.into());
+        self
+    }
+
+    pub fn left_tag(mut self, tag: impl Into<String>) -> Self {
+        self.left_tag = Some(tag.into());
+        self
+    }
+
     pub fn icon(mut self, icon: IconKind) -> Self {
         self.icon = Some(icon);
         self
@@ -364,6 +293,11 @@ impl<M> Button<M> {
         self
     }
 
+    pub fn text_align(mut self, align: TextAlign) -> Self {
+        self.text_align = align;
+        self
+    }
+
     pub fn keypad(mut self) -> Self {
         self.keypad_style = true;
         self
@@ -371,6 +305,11 @@ impl<M> Button<M> {
 
     pub fn selected(mut self, is_selected: bool) -> Self {
         self.selected = is_selected;
+        self
+    }
+
+    pub fn disabled(mut self, is_disabled: bool) -> Self {
+        self.disabled = is_disabled;
         self
     }
 
@@ -410,6 +349,7 @@ impl Label {
             secondary: false,
             color_override: None,
             fade_left: 0.0,
+            ellipsis: false,
             quantized_sizes: None,
             style: LayoutStyle::default(),
         }
@@ -440,8 +380,18 @@ impl Label {
         self
     }
 
+    pub fn color(mut self, c: Color) -> Self {
+        self.color_override = Some(c);
+        self
+    }
+
     pub fn fade_left(mut self, dip: f32) -> Self {
         self.fade_left = dip.max(0.0);
+        self
+    }
+
+    pub fn ellipsis(mut self) -> Self {
+        self.ellipsis = true;
         self
     }
 

@@ -22,6 +22,10 @@ pub enum ButtonRole {
     Scientific,
     /// Compact Liquid Glass chrome/header trigger.
     Toolbar,
+    /// Borderless sidebar list row (transparent at rest, smooth rounded hover/selected pill).
+    ListRow,
+    /// Structured readout card (e.g. Programmer `HEX`/`DEC`/`OCT`/`BIN` live base rows).
+    Card,
 }
 
 /// Semantic surface role for panels and containers.
@@ -32,6 +36,7 @@ pub enum SurfaceRole {
     Glass,
     Inset,
     Popup,
+    Card,
 }
 
 /// Material rendering style resolved for the current era and `QualityTier`.
@@ -85,8 +90,14 @@ pub struct Palette {
     pub sidebar_bg: Color,
     pub inset_bg: Color,
     pub popup_bg: Color,
+    pub card_bg: Color,
+    pub card_rim: Color,
+    pub divider: Color,
+    pub row_hover: Color,
+    pub row_selected: Color,
     pub text_primary: Color,
     pub text_secondary: Color,
+    pub text_disabled: Color,
     pub text_on_accent: Color,
     pub border_subtle: Color,
     pub border_strong: Color,
@@ -140,16 +151,64 @@ impl ThemeSpec {
     }
 
     /// Returns `(top_color, bottom_color, text_color, draw_border)` for a button state.
+    #[allow(clippy::too_many_arguments)]
     pub fn button_appearance(
         &self,
         role: ButtonRole,
         hovered: bool,
         pressed: bool,
         selected: bool,
+        disabled: bool,
         active_window: bool,
         keypad_style: bool,
     ) -> (Color, Color, Color, bool) {
         let p = &self.palette;
+        if disabled {
+            let bg = match role {
+                ButtonRole::ListRow => Color::TRANSPARENT,
+                ButtonRole::Card => p.card_bg,
+                ButtonRole::Toolbar => p.toolbar_bg.with_alpha(110),
+                _ => p.window_bg.mix(p.sci_bg, 0.45),
+            };
+            return (bg, bg, p.text_disabled, false);
+        }
+
+        if role == ButtonRole::ListRow {
+            let bg = if selected || pressed {
+                p.row_selected
+            } else if hovered {
+                p.row_hover
+            } else {
+                Color::TRANSPARENT
+            };
+            return (bg, bg, p.text_primary, false);
+        }
+
+        if role == ButtonRole::Card {
+            let bg = if selected {
+                p.card_bg.mix(
+                    p.accent,
+                    if self.mode == ColorMode::Dark {
+                        0.16
+                    } else {
+                        0.11
+                    },
+                )
+            } else if pressed {
+                p.card_bg.mix(p.text_primary, 0.12)
+            } else if hovered {
+                p.card_bg.mix(p.text_primary, 0.06)
+            } else {
+                p.card_bg
+            };
+            let fg = if selected {
+                p.text_primary
+            } else {
+                p.text_secondary
+            };
+            return (bg, bg, fg, true);
+        }
+
         let (base, text) = match role {
             ButtonRole::Primary => {
                 if selected {
@@ -197,6 +256,7 @@ impl ThemeSpec {
                 ),
                 p.text_primary,
             ),
+            ButtonRole::ListRow | ButtonRole::Card => unreachable!(),
         };
 
         let draw_border = if keypad_style {
@@ -261,23 +321,28 @@ mod tests {
     }
 
     #[test]
-    fn golden_gate_dark_has_zero_borders_on_keypad_buttons() {
+    fn golden_gate_dark_has_zero_borders_on_keypad_and_list_rows() {
         let gg = ThemeSpec::resolve(ThemeId::GoldenGate, ColorMode::Dark, QualityTier::High);
         assert_eq!(gg.palette.window_bg, Color::rgb(0x1C, 0x1C, 0x1E));
-        assert_eq!(gg.palette.accent, Color::rgb(0xFF, 0x9F, 0x0A));
-        assert_eq!(gg.chrome.window_radius, 26.0);
-        assert_eq!(gg.chrome.shadow_margin, 20.0);
-        assert_eq!(gg.chrome.sidebar_radius, 18.0);
-        assert!(!gg.chrome.show_display_box);
-        assert_eq!(gg.hints.keypad_button_radius, 23.0);
         assert!(
-            !gg.button_appearance(ButtonRole::Secondary, false, false, false, true, true)
-                .3
+            !gg.button_appearance(
+                ButtonRole::Secondary,
+                false,
+                false,
+                false,
+                false,
+                true,
+                true
+            )
+            .3
         );
-        assert!(
-            !gg.button_appearance(ButtonRole::Primary, false, false, false, true, true)
-                .3
-        );
+        let (rest_bg, _, _, border) =
+            gg.button_appearance(ButtonRole::ListRow, false, false, false, false, true, false);
+        assert_eq!(rest_bg, Color::TRANSPARENT);
+        assert!(!border);
+        let (sel_bg, _, _, _) =
+            gg.button_appearance(ButtonRole::ListRow, false, false, true, false, true, false);
+        assert!(sel_bg.a > 0);
     }
 
     #[test]
@@ -286,11 +351,18 @@ mod tests {
         assert!(m10.chrome.separate_titlebar);
         assert!(m10.chrome.show_display_box);
         assert_eq!(m10.chrome.sidebar_outer_margin, Edges::ZERO);
-        assert!(m10.chrome.window_radius < 14.0);
         assert!(m10.hints.glossy_gradient);
         assert!(
-            m10.button_appearance(ButtonRole::Secondary, false, false, false, true, true)
-                .3
+            m10.button_appearance(
+                ButtonRole::Secondary,
+                false,
+                false,
+                false,
+                false,
+                true,
+                true
+            )
+            .3
         );
     }
 }

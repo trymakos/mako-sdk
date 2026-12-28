@@ -110,6 +110,7 @@ impl LazyFontCache {
         align: TextAlign,
         fade_left_px: f32,
         fade_bg: Color,
+        ellipsis: bool,
         quantized_sizes: Option<&'static [f32]>,
         scale: f32,
     ) {
@@ -121,8 +122,34 @@ impl LazyFontCache {
             return;
         }
 
-        let (effective_px, text_w) = if let Some(steps) = quantized_sizes {
-            self.pick_quantized_size(text, weight, steps, rect.width, scale)
+        let mut owned_trunc = String::new();
+        let (effective_px, text_w, draw_str) = if let Some(steps) = quantized_sizes {
+            let (px, w) = self.pick_quantized_size(text, weight, steps, rect.width, scale);
+            (px, w, text)
+        } else if ellipsis {
+            let px = size_px.max(8.0);
+            let w = self.measure_text(text, weight, px);
+            if w > rect.width && rect.width > 12.0 {
+                let ell_w = self.measure_text("…", weight, px);
+                let budget = (rect.width - ell_w).max(0.0);
+                let mut acc = 0.0_f32;
+                for ch in text.chars() {
+                    let (dch, dpx, _) = self.resolve_char(weight, ch, px);
+                    let cw = self
+                        .rasterize(weight, dch, dpx)
+                        .map_or(dpx * 0.55, |g| g.metrics.advance_width);
+                    if acc + cw > budget && !owned_trunc.is_empty() {
+                        break;
+                    }
+                    acc += cw;
+                    owned_trunc.push(ch);
+                }
+                owned_trunc.push('…');
+                let final_w = acc + ell_w;
+                (px, final_w, owned_trunc.as_str())
+            } else {
+                (px, w, text)
+            }
         } else {
             let mut px = size_px.max(8.0);
             let mut w = self.measure_text(text, weight, px);
@@ -131,7 +158,7 @@ impl LazyFontCache {
                 px = (px * ratio).floor().max(12.0);
                 w = self.measure_text(text, weight, px);
             }
-            (px, w)
+            (px, w, text)
         };
 
         let start_x = match align {
@@ -143,7 +170,7 @@ impl LazyFontCache {
         let curve = letter_curve(color);
 
         let mut pen_x = start_x;
-        for ch in text.chars() {
+        for ch in draw_str.chars() {
             let (draw_ch, draw_px, y_lift) = self.resolve_char(weight, ch, effective_px);
             let Some(glyph) = self.rasterize(weight, draw_ch, draw_px) else {
                 pen_x += draw_px * 0.55;

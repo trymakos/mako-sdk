@@ -38,6 +38,7 @@ pub struct UiSession<A: MakoApp> {
     pressed_button: Option<String>,
     hovered_traffic: Option<TrafficButton>,
     pressed_traffic: Option<TrafficButton>,
+    sidebar_scroll: f32,
     active_popup: Option<ActivePopup<A::Message>>,
     hovered_menu_row: Option<usize>,
     last_tree: Option<ResolvedTree<A::Message>>,
@@ -66,6 +67,7 @@ impl<A: MakoApp> UiSession<A> {
             pressed_button: None,
             hovered_traffic: None,
             pressed_traffic: None,
+            sidebar_scroll: 0.0,
             active_popup: None,
             hovered_menu_row: None,
             last_tree: None,
@@ -106,13 +108,10 @@ impl<A: MakoApp> UiSession<A> {
         let mut changed = self.active_window != active;
         self.active_window = active;
         if !active {
-            if !self.external_popup && self.active_popup.take().is_some() {
-                self.hovered_menu_row = None;
+            if !self.external_popup && self.dismiss_popup() {
                 changed = true;
             }
-            if self.cancel_pointer_press() {
-                changed = true;
-            }
+            changed |= self.cancel_pointer_press();
         }
         changed
     }
@@ -134,6 +133,31 @@ impl<A: MakoApp> UiSession<A> {
 
     pub fn window_size(&self) -> Size {
         self.window_size
+    }
+
+    pub fn sidebar_scroll(&self) -> f32 {
+        self.sidebar_scroll
+    }
+
+    pub fn sidebar_max_scroll(&self) -> f32 {
+        self.resolved_tree().sidebar_max_scroll
+    }
+
+    pub fn handle_scroll(&mut self, point: Point, delta_lines: f32) -> bool {
+        let tree = self.resolved_tree();
+        let Some(vp) = tree.sidebar_viewport else {
+            return false;
+        };
+        if !vp.contains(point) || tree.sidebar_max_scroll <= 0.5 {
+            return false;
+        }
+        let next = (self.sidebar_scroll - delta_lines * 32.0).clamp(0.0, tree.sidebar_max_scroll);
+        if (next - self.sidebar_scroll).abs() < 0.25 {
+            return false;
+        }
+        self.sidebar_scroll = next;
+        self.relayout();
+        true
     }
 
     pub fn resolved_tree(&self) -> &ResolvedTree<A::Message> {
@@ -174,7 +198,6 @@ impl<A: MakoApp> UiSession<A> {
         build_popup_paint_list(geom, &self.theme, hovered_row)
     }
 
-    /// Selects a row by index on the open popup, dispatches its message, and dismisses the popup.
     pub fn select_popup_row(&mut self, index: usize) -> bool {
         let Some(popup) = self.active_popup.take() else {
             return false;
@@ -187,16 +210,13 @@ impl<A: MakoApp> UiSession<A> {
         }) = popup.menu.items.into_iter().nth(index)
         {
             self.dispatch(on_select);
-            return true;
         }
         true
     }
 
-    /// Dismisses any open popup without invoking an action.
     pub fn dismiss_popup(&mut self) -> bool {
-        let had = self.active_popup.take().is_some();
         self.hovered_menu_row = None;
-        had
+        self.active_popup.take().is_some()
     }
 
     pub fn take_commands(&mut self) -> Vec<Command> {
@@ -431,33 +451,29 @@ impl<A: MakoApp> UiSession<A> {
         let Some(popup) = &self.active_popup else {
             return false;
         };
-        let enabled_indices: Vec<usize> = popup
+        let enabled: Vec<usize> = popup
             .menu
             .items
             .iter()
             .enumerate()
-            .filter_map(|(i, item)| {
-                matches!(item, MenuItem::Action { enabled: true, .. }).then_some(i)
-            })
+            .filter_map(|(i, it)| matches!(it, MenuItem::Action { enabled: true, .. }).then_some(i))
             .collect();
-        if enabled_indices.is_empty() {
+        if enabled.is_empty() {
             return false;
         }
         let next = match self
             .hovered_menu_row
-            .and_then(|cur| enabled_indices.iter().position(|&i| i == cur))
+            .and_then(|c| enabled.iter().position(|&i| i == c))
         {
             None => {
                 if delta > 0 {
-                    enabled_indices[0]
+                    enabled[0]
                 } else {
-                    *enabled_indices.last().unwrap()
+                    *enabled.last().unwrap()
                 }
             }
             Some(pos) => {
-                let len = enabled_indices.len() as isize;
-                let idx = (pos as isize + delta).rem_euclid(len) as usize;
-                enabled_indices[idx]
+                enabled[(pos as isize + delta).rem_euclid(enabled.len() as isize) as usize]
             }
         };
         self.hovered_menu_row = Some(next);
@@ -472,7 +488,8 @@ impl<A: MakoApp> UiSession<A> {
         };
         let root = self.app.view(&ctx);
         let req = self.user_resized.then_some(self.window_size);
-        let tree = resolve_tree(&root, &self.theme, req);
+        let tree = resolve_tree(&root, &self.theme, req, self.sidebar_scroll);
+        self.sidebar_scroll = tree.sidebar_scroll;
         self.window_size = tree.window_size;
         self.last_tree = Some(tree);
     }

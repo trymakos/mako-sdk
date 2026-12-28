@@ -690,6 +690,7 @@ name = "mako-test"
 version = "0.1.0"
 dependencies = [
  "mako-core",
+ "mako-render-cpu",
  "mako-theme",
  "mako-ui",
 ]
