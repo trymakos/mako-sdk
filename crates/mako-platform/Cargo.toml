@@ -1,0 +1,20 @@
+[package]
+name = "mako-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mako-core.workspace = true
+mako-render-cpu.workspace = true
+mako-theme.workspace = true
+mako-ui.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[target.'cfg(not(windows))'.dependencies]
+arboard.workspace = true
+softbuffer.workspace = true
+winit.workspace = true

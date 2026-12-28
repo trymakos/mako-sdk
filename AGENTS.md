@@ -2,7 +2,7 @@
 
 Concise, non-negotiable engineering rules for humans and AI agents working on `mako-sdk`.
 
-## Structural Limits (Enforced in CI)
+## Structural Limits (Enforced by `cargo test`)
 
 1. **Max 500 lines per `.rs` file.** Split by responsibility (SRP) before hitting the cap. Never create god files.
 2. **`#![forbid(unsafe_code)]` is mandatory** in `mako-core`, `mako-theme`, `mako-glass`, `mako-ui`, `mako-render-cpu`, and `mako-test`. All FFI stays confined to `mako-render-gpu` or `mako-platform` with explicit `// SAFETY:` justifications.
@@ -19,6 +19,5 @@ Concise, non-negotiable engineering rules for humans and AI agents working on `m
 2. **One failing test per requirement (TDD):** For every requested item, write or identify a failing test before implementing.
 3. **No parallel workarounds:** Never duplicate widgets, menus, or drawing paths as a shortcut.
 4. **Mandatory verification before completion:**
-   - Run `scripts/check-rules.ps1` (Windows) or `scripts/check-rules.sh` (Linux).
-   - Once the Rust workspace exists, run `cargo clippy` and the affected tests.
+   - Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace` (includes `architecture_rules`).
    - Report a **Requirement → File(s) → Test → Status** matrix covering 100% of requested items.

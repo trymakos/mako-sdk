@@ -1,0 +1,179 @@
+#![forbid(unsafe_code)]
+
+//! Headless UI test harness for verifying Mako apps without opening real windows.
+
+use mako_core::{ColorMode, Locale, Point, QualityTier, Rect, Size, ThemeId};
+use mako_theme::ThemeSpec;
+use mako_ui::{
+    Command, FrameOutput, HitZone, Key, KeyEvent, MakoApp, MenuItem, Modifiers, TrafficButton,
+    UiSession,
+};
+
+/// Drives any `MakoApp` completely in memory for fast, non-intrusive TDD.
+pub struct TestHarness<A: MakoApp> {
+    session: UiSession<A>,
+}
+
+impl<A: MakoApp> TestHarness<A> {
+    pub fn new(app: A) -> Self {
+        Self {
+            session: UiSession::new(
+                app,
+                ThemeId::GoldenGate,
+                ColorMode::Dark,
+                QualityTier::Balanced,
+                Locale::EnUs,
+            ),
+        }
+    }
+
+    pub fn app(&self) -> &A {
+        self.session.app()
+    }
+
+    pub fn theme(&self) -> &ThemeSpec {
+        self.session.theme()
+    }
+
+    pub fn window_size(&self) -> Size {
+        self.session.window_size()
+    }
+
+    pub fn header_rect(&self) -> Rect {
+        self.session.resolved_tree().header_rect
+    }
+
+    pub fn hit_zone(&self, point: Point) -> HitZone {
+        self.session.hit_zone(point)
+    }
+
+    pub fn traffic_light_rect(&self, button: TrafficButton) -> Rect {
+        self.session.resolved_tree().traffic_light_rect(button)
+    }
+
+    pub fn click_traffic_light(&mut self, button: TrafficButton) {
+        let r = self.traffic_light_rect(button);
+        let c = Point::new(r.x + r.width * 0.5, r.y + r.height * 0.5);
+        assert!(self.session.handle_left_down(c));
+        assert!(self.session.handle_left_up(c));
+    }
+
+    pub fn set_theme(&mut self, id: ThemeId) {
+        self.session.set_theme(id);
+    }
+
+    pub fn set_color_mode(&mut self, mode: ColorMode) {
+        self.session.set_color_mode(mode);
+    }
+
+    pub fn set_locale(&mut self, locale: Locale) {
+        self.session.set_locale(locale);
+    }
+
+    pub fn rect(&self, id: &str) -> Rect {
+        self.session
+            .resolved_tree()
+            .rect_by_id(id)
+            .unwrap_or_else(|| panic!("expected UI node with id `{id}`"))
+    }
+
+    pub fn has_node(&self, id: &str) -> bool {
+        self.session.resolved_tree().rect_by_id(id).is_some()
+    }
+
+    pub fn click(&mut self, id: &str) {
+        let rect = self.rect(id);
+        let center = Point::new(rect.x + rect.width * 0.5, rect.y + rect.height * 0.5);
+        assert!(self.session.handle_left_down(center), "left down on `{id}`");
+        assert!(self.session.handle_left_up(center), "left up on `{id}`");
+    }
+
+    pub fn right_click_at(&mut self, point: Point) {
+        assert!(
+            self.session.handle_right_click(point),
+            "expected canonical ContextMenu to open"
+        );
+    }
+
+    pub fn right_click_node(&mut self, id: &str) {
+        let rect = self.rect(id);
+        self.right_click_at(Point::new(
+            rect.x + rect.width * 0.5,
+            rect.y + rect.height * 0.5,
+        ));
+    }
+
+    pub fn menu_item_ids(&self) -> Vec<String> {
+        let Some(menu) = self.session.open_menu() else {
+            return Vec::new();
+        };
+        menu.rows
+            .into_iter()
+            .filter_map(|(_, item)| match item {
+                MenuItem::Action { id, .. } => Some(id),
+                MenuItem::Separator => None,
+            })
+            .collect()
+    }
+
+    pub fn click_menu_item(&mut self, target_id: &str) {
+        let menu = self
+            .session
+            .open_menu()
+            .expect("expected ContextMenu to be open");
+        let row_rect = menu
+            .rows
+            .iter()
+            .find_map(|(r, item)| match item {
+                MenuItem::Action { id, .. } if id == target_id => Some(*r),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("expected ContextMenu item `{target_id}`"));
+        let center = Point::new(
+            row_rect.x + row_rect.width * 0.5,
+            row_rect.y + row_rect.height * 0.5,
+        );
+        assert!(self.session.handle_left_down(center));
+    }
+
+    pub fn press_key(&mut self, key: Key, modifiers: Modifiers) {
+        let _ = self.session.handle_key(KeyEvent { key, modifiers });
+    }
+
+    pub fn paste(&mut self, text: impl Into<String>) {
+        let _ = self.session.handle_paste(text.into());
+    }
+
+    pub fn render(&mut self) -> FrameOutput {
+        self.session.render_frame()
+    }
+
+    pub fn take_commands(&mut self) -> Vec<Command> {
+        self.session.take_commands()
+    }
+
+    pub fn assert_menu_open(&self) {
+        assert!(
+            self.session.open_menu().is_some(),
+            "expected canonical mako_ui::ContextMenu to be open"
+        );
+    }
+
+    pub fn assert_menu_closed(&self) {
+        assert!(
+            self.session.open_menu().is_none(),
+            "expected ContextMenu to be closed"
+        );
+    }
+
+    /// Asserts that zero interactive buttons clip outside the window bounds.
+    pub fn assert_no_clipped_buttons(&self) {
+        let clipped = self.session.resolved_tree().clipped_buttons();
+        assert!(
+            clipped.is_empty(),
+            "Buttons clipped outside window {:?}: {:?}",
+            self.window_size(),
+            clipped
+        );
+    }
+}

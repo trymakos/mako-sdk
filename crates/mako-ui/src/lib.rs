@@ -1,0 +1,75 @@
+#![forbid(unsafe_code)]
+
+//! Declarative MVU UI engine, `taffy` layout solver, canonical `ContextMenu`, and `PaintList` emitter.
+
+mod element;
+mod events;
+mod layout;
+mod paint;
+mod paint_build;
+mod resolved;
+mod runtime;
+
+pub use element::{
+    Align, Button, Element, Grid, Justify, Label, LayoutStyle, Panel, Stack, StackDir,
+    WindowScaffold,
+};
+pub use events::{
+    Command, ContextMenu, HitZone, Key, KeyEvent, MenuItem, Modifiers, TrafficButton, TrafficGlyph,
+};
+pub use paint::{PaintCmd, PaintList, TextAlign, compute_dirty_rects};
+pub use resolved::{MenuGeometry, ResolvedNode, ResolvedTree};
+pub use runtime::{FrameOutput, UiSession};
+
+use mako_core::{ColorMode, Locale, QualityTier, Size, ThemeId};
+use mako_theme::ThemeSpec;
+
+/// Read-only context passed into `MakoApp::view`.
+#[derive(Debug, Clone, Copy)]
+pub struct ViewContext<'a> {
+    pub theme: &'a ThemeSpec,
+    pub locale: Locale,
+    pub window_size: Size,
+}
+
+impl<'a> ViewContext<'a> {
+    pub fn theme(&self) -> &'a ThemeSpec {
+        self.theme
+    }
+
+    pub fn theme_id(&self) -> ThemeId {
+        self.theme.id
+    }
+
+    pub fn color_mode(&self) -> ColorMode {
+        self.theme.mode
+    }
+
+    pub fn quality(&self) -> QualityTier {
+        self.theme.quality
+    }
+}
+
+/// Trait implemented by every declarative Mako application.
+pub trait MakoApp {
+    type Message: Clone + PartialEq + 'static;
+
+    /// Window title shown in native chrome and classic titlebars.
+    fn title(&self, locale: Locale) -> String;
+
+    /// Pure state transition; returns optional side-effect commands (clipboard, theme switch, quit).
+    fn update(&mut self, message: Self::Message) -> Vec<Command>;
+
+    /// Builds the declarative semantic element tree for the current state.
+    fn view(&self, ctx: &ViewContext<'_>) -> Element<Self::Message>;
+
+    /// Optional keyboard mapping from logical key events to app messages.
+    fn on_key(&self, _event: KeyEvent) -> Option<Self::Message> {
+        None
+    }
+
+    /// Optional paste handler invoked after `Command::RequestPaste` resolves.
+    fn on_paste(&self, _text: String) -> Option<Self::Message> {
+        None
+    }
+}

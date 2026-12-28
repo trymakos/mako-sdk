@@ -6,7 +6,7 @@ on:
   pull_request:
 
 jobs:
-  rules-and-build:
+  check:
     strategy:
       fail-fast: false
       matrix:
@@ -15,19 +15,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check structural rules (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./scripts/check-rules.ps1
-
-      - name: Check structural rules (Linux)
+      - name: Install Linux X11/Wayland headers
         if: runner.os == 'Linux'
-        shell: bash
-        run: sh ./scripts/check-rules.sh
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev
 
-      - name: Check Rust workspace (when Cargo.toml exists)
-        if: hashFiles('Cargo.toml') != ''
-        shell: bash
+      - name: Format, Clippy, and Tests (including architecture rules)
         run: |
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets -- -D warnings
