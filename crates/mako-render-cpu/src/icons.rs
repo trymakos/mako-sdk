@@ -262,6 +262,8 @@ fn draw_backspace(
     });
 }
 
+/// The sidebar mark measured for Safari 26 and used by Sonari's toolbar: a rounded window split
+/// by a rail that holds three rows, with the pane to the right left open.
 fn draw_sidebar(
     pixels: &mut [u32],
     stride: usize,
@@ -271,20 +273,34 @@ fn draw_sidebar(
     s: f32,
     color: Color,
 ) {
-    let t = (0.72 * s).max(0.65);
-    let r = Rect::new(cx - 6.8 * s, cy - 5.2 * s, 13.6 * s, 10.4 * s);
-    let b = Rect::new(cx - 9.0 * s, cy - 7.5 * s, 18.0 * s, 15.0 * s);
+    // Sonari draws the mark in a 36-DIP room; the calculator's header buttons are 30, so the
+    // geometry is scaled down together, keeping the stroke weight of the other icons.
+    const MARK_SCALE: f32 = 0.9;
+    let t = 0.70 * s;
+    let frame = Rect::new(
+        cx - 8.955 * MARK_SCALE * s,
+        cy - 6.85 * MARK_SCALE * s,
+        17.91 * MARK_SCALE * s,
+        13.70 * MARK_SCALE * s,
+    );
+    let radius = 2.52 * MARK_SCALE * s;
+    let rail_x = cx - 2.605 * MARK_SCALE * s;
+    let rail_t = 0.66 * s;
+    let row_t = 0.48 * s;
+    let row_x0 = cx - 6.535 * MARK_SCALE * s;
+    let row_x1 = cx - 4.925 * MARK_SCALE * s;
+    let rows = [-3.61 * MARK_SCALE, -1.42 * MARK_SCALE, 0.77 * MARK_SCALE];
+    let b = Rect::new(cx - 10.0 * s, cy - 8.0 * s, 20.0 * s, 16.0 * s);
     fill_sdf(pixels, stride, clip, b, color, |x, y| {
-        let frame = rounded_rect_sdf(x, y, r, 2.0 * s).0.abs();
-        let split = seg_dist(
-            x,
-            y,
-            cx - 2.0 * s,
-            r.y + 0.8 * s,
-            cx - 2.0 * s,
-            r.bottom() - 0.8 * s,
-        );
-        frame.min(split) - t
+        let edge = rounded_rect_sdf(x, y, frame, radius).0;
+        let frame_d = edge.abs() - t;
+        // The rail stops at the frame's inside edge instead of poking out of the rounded corners.
+        let rail = (x - rail_x).abs().max(edge) - rail_t;
+        let mut d = frame_d.min(rail);
+        for offset in rows {
+            d = d.min(seg_dist(x, y, row_x0, cy + offset * s, row_x1, cy + offset * s) - row_t);
+        }
+        d
     });
 }
 
