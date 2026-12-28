@@ -81,6 +81,10 @@ impl<A: MakoApp> TestHarness<A> {
         self.session.resolved_tree().rect_by_id(id).is_some()
     }
 
+    pub fn set_active(&mut self, active: bool) {
+        self.session.set_active(active);
+    }
+
     pub fn click(&mut self, id: &str) {
         let rect = self.rect(id);
         let center = Point::new(rect.x + rect.width * 0.5, rect.y + rect.height * 0.5);

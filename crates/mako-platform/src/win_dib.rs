@@ -1,7 +1,7 @@
 use std::ffi::c_void;
 use std::ptr::null_mut;
 
-use windows_sys::Win32::Foundation::{HANDLE, HWND, RECT};
+use windows_sys::Win32::Foundation::{GlobalFree, HANDLE, HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
     DeleteDC, DeleteObject, GetMonitorInfoW, GetWindowRgnBox, HBITMAP, HDC, HGDIOBJ,
@@ -194,8 +194,10 @@ pub(crate) fn write_clipboard_text(text: &str) {
                 std::ptr::copy_nonoverlapping(utf16.as_ptr(), dst, utf16.len());
                 GlobalUnlock(hmem);
                 if SetClipboardData(CF_UNICODETEXT, hmem as HANDLE).is_null() {
-                    // Ownership not transferred on failure; clip will just stay empty.
+                    GlobalFree(hmem);
                 }
+            } else {
+                GlobalFree(hmem);
             }
         }
         CloseClipboard();

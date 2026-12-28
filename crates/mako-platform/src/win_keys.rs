@@ -1,6 +1,7 @@
 use mako_ui::{Key, KeyEvent, Modifiers};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, VK_BACK, VK_CONTROL, VK_DELETE, VK_ESCAPE, VK_MENU, VK_RETURN, VK_SHIFT, VK_TAB,
+    GetKeyState, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_ESCAPE, VK_MENU, VK_RETURN, VK_SHIFT,
+    VK_TAB, VK_UP,
 };
 
 pub(crate) fn current_modifiers() -> Modifiers {
@@ -19,7 +20,10 @@ pub(crate) fn map_keydown(vk: u16, modifiers: Modifiers) -> Option<KeyEvent> {
     // Exclude AltGr (Ctrl+Alt on Windows) from shortcut interception.
     if modifiers.ctrl && !modifiers.alt {
         let ch = match vk {
+            0x31 => Some("1"),
+            0x32 => Some("2"),
             0x43 => Some("c"),
+            0x48 => Some("h"),
             0x56 => Some("v"),
             _ => None,
         };
@@ -36,6 +40,8 @@ pub(crate) fn map_keydown(vk: u16, modifiers: Modifiers) -> Option<KeyEvent> {
         VK_BACK => Key::Backspace,
         VK_DELETE => Key::Delete,
         VK_TAB => Key::Tab,
+        VK_UP => Key::ArrowUp,
+        VK_DOWN => Key::ArrowDown,
         _ => return None,
     };
     Some(KeyEvent { key, modifiers })

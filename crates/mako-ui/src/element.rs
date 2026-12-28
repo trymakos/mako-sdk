@@ -1,7 +1,7 @@
 use mako_core::{Color, Edges};
 use mako_theme::{ButtonRole, SurfaceRole};
 
-use crate::events::ContextMenu;
+use crate::events::{ContextMenu, FontWeight, IconKind};
 use crate::paint::TextAlign;
 
 /// Stack layout axis.
@@ -104,6 +104,12 @@ impl LayoutStyle {
 pub struct WindowScaffold<M> {
     pub title: String,
     pub toolbar: Option<Box<Element<M>>>,
+    /// Left-aligned header slot next to traffic lights (when sidebar is closed).
+    pub header_left: Option<Box<Element<M>>>,
+    /// Right-aligned header slot (always at top-right of the main window pane).
+    pub header_right: Option<Box<Element<M>>>,
+    /// Top-right controls inside the open sidebar header (e.g., Trash + Sidebar toggle).
+    pub sidebar_header: Option<Box<Element<M>>>,
     pub sidebar: Option<Box<Element<M>>>,
     pub sidebar_width: f32,
     pub content: Box<Element<M>>,
@@ -115,6 +121,9 @@ impl<M> WindowScaffold<M> {
         Self {
             title: title.into(),
             toolbar: None,
+            header_left: None,
+            header_right: None,
+            sidebar_header: None,
             sidebar: None,
             sidebar_width: 220.0,
             content: Box::new(content),
@@ -124,6 +133,21 @@ impl<M> WindowScaffold<M> {
 
     pub fn toolbar(mut self, el: Element<M>) -> Self {
         self.toolbar = Some(Box::new(el));
+        self
+    }
+
+    pub fn header_left(mut self, el: Element<M>) -> Self {
+        self.header_left = Some(Box::new(el));
+        self
+    }
+
+    pub fn header_right(mut self, el: Element<M>) -> Self {
+        self.header_right = Some(Box::new(el));
+        self
+    }
+
+    pub fn sidebar_header(mut self, el: Element<M>) -> Self {
+        self.sidebar_header = Some(Box::new(el));
         self
     }
 
@@ -165,10 +189,15 @@ pub struct Grid<M> {
 pub struct Button<M> {
     pub id: String,
     pub label: String,
+    pub icon: Option<IconKind>,
     pub role: ButtonRole,
     pub font_size: f32,
+    pub font_weight: FontWeight,
     pub keypad_style: bool,
+    pub selected: bool,
+    pub circular: bool,
     pub col_span: u16,
+    pub opens_menu: Option<ContextMenu<M>>,
     pub style: LayoutStyle,
     pub on_press: M,
 }
@@ -179,9 +208,12 @@ pub struct Label {
     pub id: Option<String>,
     pub text: String,
     pub font_size: f32,
+    pub weight: FontWeight,
     pub align: TextAlign,
     pub secondary: bool,
     pub color_override: Option<Color>,
+    pub fade_left: f32,
+    pub quantized_sizes: Option<&'static [f32]>,
     pub style: LayoutStyle,
 }
 
@@ -246,10 +278,15 @@ impl<M> Element<M> {
         Button {
             id: id.into(),
             label: label.into(),
+            icon: None,
             role: ButtonRole::Secondary,
             font_size: 16.0,
+            font_weight: FontWeight::Regular,
             keypad_style: false,
+            selected: false,
+            circular: false,
             col_span: 1,
+            opens_menu: None,
             style: LayoutStyle::default(),
             on_press,
         }
@@ -307,6 +344,11 @@ impl<M> Grid<M> {
 }
 
 impl<M> Button<M> {
+    pub fn icon(mut self, icon: IconKind) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
     pub fn role(mut self, role: ButtonRole) -> Self {
         self.role = role;
         self
@@ -317,13 +359,33 @@ impl<M> Button<M> {
         self
     }
 
+    pub fn font_weight(mut self, weight: FontWeight) -> Self {
+        self.font_weight = weight;
+        self
+    }
+
     pub fn keypad(mut self) -> Self {
         self.keypad_style = true;
         self
     }
 
+    pub fn selected(mut self, is_selected: bool) -> Self {
+        self.selected = is_selected;
+        self
+    }
+
+    pub fn circular(mut self) -> Self {
+        self.circular = true;
+        self
+    }
+
     pub fn col_span(mut self, span: u16) -> Self {
         self.col_span = span.max(1);
+        self
+    }
+
+    pub fn opens_menu(mut self, menu: ContextMenu<M>) -> Self {
+        self.opens_menu = Some(menu);
         self
     }
 
@@ -343,9 +405,12 @@ impl Label {
             id: None,
             text: text.into(),
             font_size: 14.0,
+            weight: FontWeight::Regular,
             align: TextAlign::Left,
             secondary: false,
             color_override: None,
+            fade_left: 0.0,
+            quantized_sizes: None,
             style: LayoutStyle::default(),
         }
     }
@@ -360,6 +425,11 @@ impl Label {
         self
     }
 
+    pub fn weight(mut self, weight: FontWeight) -> Self {
+        self.weight = weight;
+        self
+    }
+
     pub fn align(mut self, align: TextAlign) -> Self {
         self.align = align;
         self
@@ -367,6 +437,16 @@ impl Label {
 
     pub fn secondary(mut self) -> Self {
         self.secondary = true;
+        self
+    }
+
+    pub fn fade_left(mut self, dip: f32) -> Self {
+        self.fade_left = dip.max(0.0);
+        self
+    }
+
+    pub fn quantized_sizes(mut self, sizes: &'static [f32]) -> Self {
+        self.quantized_sizes = Some(sizes);
         self
     }
 

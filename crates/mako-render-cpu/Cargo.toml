@@ -8,4 +8,5 @@ publish.workspace = true
 [dependencies]
 fontdue.workspace = true
 mako-core.workspace = true
+mako-glass.workspace = true
 mako-ui.workspace = true

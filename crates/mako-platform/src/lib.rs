@@ -10,6 +10,8 @@ mod win_host;
 #[cfg(windows)]
 mod win_keys;
 #[cfg(windows)]
+mod win_popup;
+#[cfg(windows)]
 mod win_proc;
 
 use mako_core::{ColorMode, Locale, QualityTier, ThemeId};
@@ -34,6 +36,40 @@ impl Default for RunConfig {
             quality: QualityTier::Balanced,
             locale: Locale::EnUs,
         }
+    }
+}
+
+impl RunConfig {
+    /// Returns a startup config using the host OS's preferred UI language (`pt-*` -> `PtBr`).
+    pub fn for_system() -> Self {
+        Self {
+            locale: detect_system_locale(),
+            ..Self::default()
+        }
+    }
+}
+
+fn detect_system_locale() -> Locale {
+    #[cfg(windows)]
+    {
+        // SAFETY: Pure read-only query of current user's UI language identifier.
+        let lang_id = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() };
+        // Primary language ID 0x16 is LANG_PORTUGUESE.
+        if (lang_id & 0x03FF) == 0x16 {
+            return Locale::PtBr;
+        }
+        Locale::EnUs
+    }
+    #[cfg(not(windows))]
+    {
+        for var in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+            if let Ok(val) = std::env::var(var)
+                && val.to_ascii_lowercase().starts_with("pt")
+            {
+                return Locale::PtBr;
+            }
+        }
+        Locale::EnUs
     }
 }
 

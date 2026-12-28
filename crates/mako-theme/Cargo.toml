@@ -7,3 +7,4 @@ publish.workspace = true
 
 [dependencies]
 mako-core.workspace = true
+mako-glass.workspace = true

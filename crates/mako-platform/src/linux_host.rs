@@ -108,7 +108,10 @@ impl<A: MakoApp> LinuxHost<A> {
         } else {
             frame.dirty_rects
         };
-        let (w_px, h_px, pixels) = self.renderer.render_xrgb(&frame.paint_list, &dirty, scale);
+        let (w_px, h_px, pixels) = {
+            self.renderer.set_quality(self.session.theme().quality);
+            self.renderer.render_xrgb(&frame.paint_list, &dirty, scale)
+        };
 
         if let Some(surface) = self.surface.as_mut()
             && let (Some(nw), Some(nh)) = (NonZeroU32::new(w_px), NonZeroU32::new(h_px))
@@ -251,6 +254,8 @@ fn map_winit_key(key: &WinitKey, state: ModifiersState) -> Option<mako_ui::KeyEv
         WinitKey::Named(NamedKey::Backspace) => mako_ui::Key::Backspace,
         WinitKey::Named(NamedKey::Delete) => mako_ui::Key::Delete,
         WinitKey::Named(NamedKey::Tab) => mako_ui::Key::Tab,
+        WinitKey::Named(NamedKey::ArrowUp) => mako_ui::Key::ArrowUp,
+        WinitKey::Named(NamedKey::ArrowDown) => mako_ui::Key::ArrowDown,
         WinitKey::Character(s) => mako_ui::Key::Character(s.to_string()),
         _ => return None,
     };

@@ -1,39 +1,8 @@
 use mako_core::{Color, Rect};
+use mako_glass::{PixelClip, rounded_rect_sdf as squircle_sdf};
 use mako_ui::TrafficGlyph;
 
-/// Integer clip region in physical pixels.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct PixelClip {
-    pub x0: i32,
-    pub y0: i32,
-    pub x1: i32,
-    pub y1: i32,
-}
-
-impl PixelClip {
-    pub(crate) fn from_rect(r: Rect, width: u32, height: u32) -> Self {
-        let x0 = (r.x.floor() as i32).clamp(0, width as i32);
-        let y0 = (r.y.floor() as i32).clamp(0, height as i32);
-        let x1 = (r.right().ceil() as i32).clamp(0, width as i32);
-        let y1 = (r.bottom().ceil() as i32).clamp(0, height as i32);
-        Self { x0, y0, x1, y1 }
-    }
-
-    pub(crate) fn intersect(self, r: Rect) -> Self {
-        Self {
-            x0: self.x0.max(r.x.floor() as i32),
-            y0: self.y0.max(r.y.floor() as i32),
-            x1: self.x1.min(r.right().ceil() as i32),
-            y1: self.y1.min(r.bottom().ceil() as i32),
-        }
-    }
-
-    pub(crate) fn is_empty(self) -> bool {
-        self.x0 >= self.x1 || self.y0 >= self.y1
-    }
-}
-
-/// Optional rounded window-body silhouette clipping interior primitives cleanly to window corners.
+/// Optional continuous-squircle window-body silhouette clipping interior primitives to corners.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct BodyClip {
     pub rect: Rect,
@@ -47,19 +16,10 @@ impl BodyClip {
     }
 }
 
-/// Signed distance to a rounded rectangle (`< 0` inside, `0` on boundary, `> 0` outside).
+/// Continuous G3 squircle SDF (`< 0` inside, `0` on boundary, `> 0` outside).
 #[inline]
 pub(crate) fn rounded_rect_sdf(px: f32, py: f32, rect: Rect, radius: f32) -> f32 {
-    let r = radius.min(rect.width * 0.5).min(rect.height * 0.5).max(0.0);
-    let cx = rect.x + rect.width * 0.5;
-    let cy = rect.y + rect.height * 0.5;
-    let hx = rect.width * 0.5 - r;
-    let hy = rect.height * 0.5 - r;
-    let qx = (px - cx).abs() - hx;
-    let qy = (py - cy).abs() - hy;
-    let out_x = qx.max(0.0);
-    let out_y = qy.max(0.0);
-    (out_x * out_x + out_y * out_y).sqrt() + qx.max(qy).min(0.0) - r
+    squircle_sdf(px, py, rect, radius).0
 }
 
 /// Integrated macOS drop shadow outside `body`, returning `0.0` inside the body.
@@ -133,6 +93,33 @@ pub(crate) fn blend_premul_over(dst: u32, src: Color, extra_cov: f32) -> u32 {
     (oa << 24) | (or << 16) | (og << 8) | ob
 }
 
+/// Paints soft macOS drop shadow strictly outside `body` while leaving interior pixels intact.
+///
+/// Used by floating Liquid Glass popups where interior pixels hold the captured desktop backdrop.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_outer_shadow_only(
+    pixels: &mut [u32],
+    stride: usize,
+    clip: PixelClip,
+    body: Rect,
+    radius: f32,
+    scale: f32,
+    dark: bool,
+) {
+    for y in clip.y0..clip.y1 {
+        let py = y as f32 + 0.5;
+        let row = y as usize * stride;
+        for x in clip.x0..clip.x1 {
+            let px = x as f32 + 0.5;
+            let d = rounded_rect_sdf(px, py, body, radius);
+            if d > 0.0 {
+                let sh_a = integrated_shadow_alpha(px, py, body, radius, scale, true, dark);
+                pixels[row + x as usize] = ((sh_a * 255.0).round() as u32) << 24;
+            }
+        }
+    }
+}
+
 /// Draws the borderless squircle window body, integrated macOS drop shadow, and outer specular rim.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_window_body_shadow(
@@ -163,7 +150,7 @@ pub(crate) fn draw_window_body_shadow(
     let body_x0 = body.x.ceil() as i32;
     let body_x1 = body.right().floor() as i32;
     let rim_pad = (1.5 * scale).ceil() as i32 + 1;
-    let r_i = radius.ceil() as i32 + 2;
+    let r_i = (radius * mako_glass::CONTINUOUS_CORNER_SPAN).ceil() as i32 + 2;
     let flat_y0 = body.y.ceil() as i32 + r_i;
     let flat_y1 = body.bottom().floor() as i32 - r_i;
     let inv_h = 1.0 / body.height.max(1.0);
@@ -222,10 +209,11 @@ pub(crate) fn fill_rounded_rect(
     }
     let solid = top == bottom;
     let inv_h = 1.0 / rect.height.max(1.0);
-    let inner_x0 = (rect.x + radius).ceil() as i32 + 1;
-    let inner_x1 = (rect.right() - radius).floor() as i32 - 1;
-    let inner_y0 = (rect.y + radius).ceil() as i32 + 1;
-    let inner_y1 = (rect.bottom() - radius).floor() as i32 - 1;
+    let corner_span = (radius * mako_glass::CONTINUOUS_CORNER_SPAN).ceil() as i32 + 1;
+    let inner_x0 = rect.x.ceil() as i32 + corner_span;
+    let inner_x1 = rect.right().floor() as i32 - corner_span;
+    let inner_y0 = rect.y.ceil() as i32 + corner_span;
+    let inner_y1 = rect.bottom().floor() as i32 - corner_span;
     let opaque_solid = solid && top.a == 255 && body_clip.is_none();
     let solid_px = pack_premul_bgra(top);
 
@@ -320,7 +308,6 @@ pub(crate) fn draw_traffic_light(
     if sub.is_empty() {
         return;
     }
-    let glyph_color = Color::rgba(0x4D, 0x00, 0x00, 210);
     let arm = radius * 0.48;
     let stroke = (0.9 * scale).max(0.8);
 
@@ -343,13 +330,19 @@ pub(crate) fn draw_traffic_light(
                 out = blend_premul_over(out, border, edge_cov * cov);
             }
             if let Some(g) = glyph {
-                let gd = match g {
+                let (gd, glyph_color) = match g {
                     TrafficGlyph::Close => {
                         let d1 = seg_dist(dx, dy, -arm, -arm, arm, arm);
                         let d2 = seg_dist(dx, dy, -arm, arm, arm, -arm);
-                        d1.min(d2) - stroke * 0.65
+                        (
+                            d1.min(d2) - stroke * 0.65,
+                            Color::rgba(0x4D, 0x00, 0x00, 210),
+                        )
                     }
-                    TrafficGlyph::Minimize => seg_dist(dx, dy, -arm, 0.0, arm, 0.0) - stroke * 0.65,
+                    TrafficGlyph::Minimize => (
+                        seg_dist(dx, dy, -arm, 0.0, arm, 0.0) - stroke * 0.65,
+                        Color::rgba(0x6B, 0x38, 0x00, 220),
+                    ),
                 };
                 if gd < 0.5 {
                     out = blend_premul_over(out, glyph_color, (0.5 - gd).clamp(0.0, 1.0));

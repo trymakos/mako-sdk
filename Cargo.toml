@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/mako-core",
+    "crates/mako-glass",
     "crates/mako-theme",
     "crates/mako-ui",
     "crates/mako-render-cpu",
@@ -17,6 +18,7 @@ publish = false
 
 [workspace.dependencies]
 mako-core = { path = "crates/mako-core" }
+mako-glass = { path = "crates/mako-glass" }
 mako-theme = { path = "crates/mako-theme" }
 mako-ui = { path = "crates/mako-ui" }
 mako-render-cpu = { path = "crates/mako-render-cpu" }
@@ -29,6 +31,7 @@ softbuffer = "0.4.8"
 arboard = { version = "3.7", default-features = false }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_Globalization",
     "Win32_Graphics_Gdi",
     "Win32_System_DataExchange",
     "Win32_System_LibraryLoader",

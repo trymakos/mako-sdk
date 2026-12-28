@@ -1,9 +1,11 @@
 use mako_core::{Color, ColorMode, Edges, QualityTier, ThemeId};
+use mako_glass::{GlassProfile, ToolbarGlassTokens};
 
 use crate::{ChromeLayout, MaterialStyle, Palette, StyleHints, ThemeSpec};
 
 /// Classic macOS 10 / Aqua theme with brushed titlebar, edge-docked sidebar, and recessed LCD.
 pub(crate) fn build(mode: ColorMode, quality: QualityTier) -> ThemeSpec {
+    let dark = mode == ColorMode::Dark;
     let material = match quality {
         QualityTier::Lite => MaterialStyle::FlatFrosted,
         QualityTier::Balanced | QualityTier::High => MaterialStyle::AquaBevel,
@@ -18,7 +20,7 @@ pub(crate) fn build(mode: ColorMode, quality: QualityTier) -> ThemeSpec {
             titlebar_bottom: Color::rgb(0xC2, 0xC2, 0xC2),
             sidebar_bg: Color::rgb(0xDF, 0xE5, 0xEE),
             inset_bg: Color::rgb(0xEC, 0xF2, 0xDE),
-            popup_bg: Color::rgba(0xF8, 0xF8, 0xF8, 0xFA),
+            popup_bg: Color::rgba(0xF8, 0xF8, 0xF8, 0xF2),
             text_primary: Color::rgb(0x18, 0x18, 0x18),
             text_secondary: Color::rgb(0x58, 0x58, 0x58),
             text_on_accent: Color::WHITE,
@@ -27,6 +29,9 @@ pub(crate) fn build(mode: ColorMode, quality: QualityTier) -> ThemeSpec {
             accent: Color::rgb(0x42, 0x86, 0xD8),
             accent_hover: Color::rgb(0x56, 0x96, 0xE4),
             accent_pressed: Color::rgb(0x2E, 0x6C, 0xBC),
+            accent_unfocused: Color::rgb(0x8A, 0xA8, 0xCC),
+            op_selected_bg: Color::rgb(0x1D, 0x56, 0xA4),
+            op_selected_fg: Color::WHITE,
             secondary_bg: Color::rgb(0xEC, 0xEC, 0xEC),
             secondary_hover: Color::rgb(0xF6, 0xF6, 0xF6),
             secondary_pressed: Color::rgb(0xCE, 0xCE, 0xCE),
@@ -41,6 +46,7 @@ pub(crate) fn build(mode: ColorMode, quality: QualityTier) -> ThemeSpec {
             toolbar_pressed: Color::rgb(0xBE, 0xBE, 0xBE),
             menu_hover_bg: Color::rgb(0x31, 0x74, 0xDC),
             menu_hover_text: Color::WHITE,
+            destructive: Color::rgb(0xD8, 0x36, 0x2E),
             traffic_close: Color::rgb(0xE6, 0x56, 0x4E),
             traffic_minimize: Color::rgb(0xE8, 0xAD, 0x34),
             traffic_zoom: Color::rgb(0x60, 0xB8, 0x48),
@@ -54,7 +60,7 @@ pub(crate) fn build(mode: ColorMode, quality: QualityTier) -> ThemeSpec {
             titlebar_bottom: Color::rgb(0x38, 0x3A, 0x40),
             sidebar_bg: Color::rgb(0x2C, 0x2F, 0x34),
             inset_bg: Color::rgb(0x24, 0x2A, 0x22),
-            popup_bg: Color::rgba(0x36, 0x38, 0x3E, 0xFA),
+            popup_bg: Color::rgba(0x36, 0x38, 0x3E, 0xF2),
             text_primary: Color::rgb(0xEC, 0xEE, 0xF2),
             text_secondary: Color::rgb(0xA8, 0xAC, 0xB4),
             text_on_accent: Color::WHITE,
@@ -63,6 +69,9 @@ pub(crate) fn build(mode: ColorMode, quality: QualityTier) -> ThemeSpec {
             accent: Color::rgb(0x3E, 0x80, 0xD6),
             accent_hover: Color::rgb(0x52, 0x92, 0xE4),
             accent_pressed: Color::rgb(0x2C, 0x66, 0xB6),
+            accent_unfocused: Color::rgb(0x56, 0x6E, 0x8C),
+            op_selected_bg: Color::rgb(0x64, 0xA4, 0xF4),
+            op_selected_fg: Color::WHITE,
             secondary_bg: Color::rgb(0x58, 0x5A, 0x60),
             secondary_hover: Color::rgb(0x68, 0x6A, 0x72),
             secondary_pressed: Color::rgb(0x48, 0x4A, 0x50),
@@ -77,6 +86,7 @@ pub(crate) fn build(mode: ColorMode, quality: QualityTier) -> ThemeSpec {
             toolbar_pressed: Color::rgb(0x3C, 0x3E, 0x44),
             menu_hover_bg: Color::rgb(0x34, 0x76, 0xDC),
             menu_hover_text: Color::WHITE,
+            destructive: Color::rgb(0xFF, 0x45, 0x3A),
             traffic_close: Color::rgb(0xE6, 0x56, 0x4E),
             traffic_minimize: Color::rgb(0xE8, 0xAD, 0x34),
             traffic_zoom: Color::rgb(0x60, 0xB8, 0x48),
@@ -89,12 +99,20 @@ pub(crate) fn build(mode: ColorMode, quality: QualityTier) -> ThemeSpec {
         mode,
         quality,
         material,
+        glass: GlassProfile {
+            blur_radius: 0.75,
+            refraction_strength: 0.3,
+            ..GlassProfile::default()
+        },
+        toolbar_glass: ToolbarGlassTokens::new(dark),
         chrome: ChromeLayout {
             borderless: true,
             window_radius: 10.0,
             shadow_margin: 20.0,
             separate_titlebar: true,
             titlebar_height: 28.0,
+            header_btn_size: 26.0,
+            sidebar_full_height: false,
             show_display_box: true,
             sidebar_outer_margin: Edges::ZERO,
             sidebar_radius: 0.0,
@@ -104,10 +122,12 @@ pub(crate) fn build(mode: ColorMode, quality: QualityTier) -> ThemeSpec {
         hints: StyleHints {
             keypad_button_radius: 4.0,
             button_radius: 4.0,
-            menu_radius: 5.0,
+            menu_radius: 6.0,
             inset_radius: 3.0,
             glossy_gradient: true,
             border_width: 1.0,
+            keypad_digit_border: true,
+            keypad_all_borders: true,
         },
         palette,
     }

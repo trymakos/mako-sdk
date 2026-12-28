@@ -655,6 +655,13 @@ name = "mako-core"
 version = "0.1.0"
 
 [[package]]
+name = "mako-glass"
+version = "0.1.0"
+dependencies = [
+ "mako-core",
+]
+
+[[package]]
 name = "mako-platform"
 version = "0.1.0"
 dependencies = [
@@ -674,6 +681,7 @@ version = "0.1.0"
 dependencies = [
  "fontdue",
  "mako-core",
+ "mako-glass",
  "mako-ui",
 ]
 
@@ -691,6 +699,7 @@ name = "mako-theme"
 version = "0.1.0"
 dependencies = [
  "mako-core",
+ "mako-glass",
 ]
 
 [[package]]
@@ -698,6 +707,7 @@ name = "mako-ui"
 version = "0.1.0"
 dependencies = [
  "mako-core",
+ "mako-glass",
  "mako-theme",
  "taffy",
 ]

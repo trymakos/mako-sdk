@@ -1,6 +1,7 @@
 use mako_core::{Color, Rect, Size};
+use mako_glass::{GlassProfile, ToolbarGlassTokens};
 
-use crate::events::TrafficGlyph;
+use crate::events::{FontWeight, IconKind, TrafficGlyph};
 
 /// Horizontal text alignment inside a bounding rectangle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -22,6 +23,22 @@ pub enum PaintCmd {
         spec_bottom: Color,
         active: bool,
         dark: bool,
+    },
+    GlassPanel {
+        rect: Rect,
+        radius: f32,
+        tint: Color,
+        spec_top: Color,
+        spec_bottom: Color,
+        profile: GlassProfile,
+        dark: bool,
+    },
+    ToolbarGlass {
+        rect: Rect,
+        radius: f32,
+        tokens: ToolbarGlassTokens,
+        hovered: bool,
+        pressed: bool,
     },
     TrafficLight {
         rect: Rect,
@@ -46,12 +63,21 @@ pub enum PaintCmd {
         width: f32,
         color: Color,
     },
+    Icon {
+        rect: Rect,
+        icon: IconKind,
+        color: Color,
+    },
     Text {
         rect: Rect,
         text: String,
         font_size: f32,
+        weight: FontWeight,
         color: Color,
         align: TextAlign,
+        fade_left: f32,
+        fade_bg: Color,
+        quantized_sizes: Option<&'static [f32]>,
     },
     PushClip(Rect),
     PopClip,
@@ -61,9 +87,12 @@ impl PaintCmd {
     pub fn bounds(&self) -> Option<Rect> {
         match self {
             Self::WindowBodyShadow { body, .. } => Some(*body),
-            Self::TrafficLight { rect, .. }
+            Self::GlassPanel { rect, .. }
+            | Self::ToolbarGlass { rect, .. }
+            | Self::TrafficLight { rect, .. }
             | Self::FillRoundedRect { rect, .. }
             | Self::LinearGradientRoundedRect { rect, .. }
+            | Self::Icon { rect, .. }
             | Self::Text { rect, .. } => Some(*rect),
             Self::StrokeRoundedRect { rect, width, .. } => Some(rect.expand(*width)),
             Self::PushClip(rect) => Some(*rect),

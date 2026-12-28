@@ -1,22 +1,28 @@
 #![forbid(unsafe_code)]
 
-//! Zero-copy in-place SDF premultiplied-BGRA CPU renderer with idle cache release.
+//! Zero-copy in-place continuous-squircle, Liquid Glass, and `MakoiPanema` CPU renderer.
 
+mod icons;
 mod sdf;
 mod text;
+mod typeface;
 
-use mako_core::{Point, Rect};
-use mako_ui::{PaintCmd, PaintList};
+use mako_core::{Point, QualityTier, Rect};
+use mako_glass::{GlassProfile, GlassScratch, PixelClip, render_glass_panel, render_toolbar_glass};
+use mako_ui::{FontWeight, PaintCmd, PaintList};
 
+use crate::icons::draw_icon;
 use crate::sdf::{
-    BodyClip, PixelClip, draw_traffic_light, draw_window_body_shadow, fill_rounded_rect,
-    stroke_rounded_rect,
+    BodyClip, draw_traffic_light, draw_window_body_shadow, fill_rounded_rect,
+    paint_outer_shadow_only, stroke_rounded_rect,
 };
 use crate::text::LazyFontCache;
 
 /// Lightweight CPU rasterizer painting directly into a caller-owned premultiplied BGRA buffer.
 pub struct CpuRenderer {
     fonts: LazyFontCache,
+    glass: GlassScratch,
+    quality: QualityTier,
     staging: Vec<u32>,
 }
 
@@ -30,25 +36,70 @@ impl CpuRenderer {
     pub fn new() -> Self {
         Self {
             fonts: LazyFontCache::new(),
+            glass: GlassScratch::new(),
+            quality: QualityTier::Balanced,
             staging: Vec::new(),
         }
     }
 
-    /// True when font bytes or rasterized glyphs are currently held in RAM.
-    pub fn has_cached_font_resources(&self) -> bool {
-        self.fonts.has_cached_resources()
+    pub fn set_quality(&mut self, quality: QualityTier) {
+        self.quality = quality;
     }
 
-    /// True when `ch` resolves to a real glyph in either the primary or fallback symbol font.
-    pub fn resolved_glyph_exists(&mut self, ch: char) -> bool {
+    /// True when rasterized glyph bitmaps or glass scratch buffers are currently held in RAM.
+    pub fn has_cached_font_resources(&self) -> bool {
+        self.fonts.has_cached_resources() || self.glass.allocated_elements() > 0
+    }
+
+    /// Number of glyphs loaded in the fast `MakoiPanema` `mkcm` Regular subset.
+    pub fn regular_subset_glyph_count(&self) -> usize {
+        self.fonts.regular_subset_glyph_count()
+    }
+
+    /// Measures `text` width in pixels using embedded `MakoiPanema` (used for tabular-digit tests).
+    pub fn measure_text_px(&mut self, text: &str, weight: FontWeight, size_px: f32) -> f32 {
+        self.fonts.measure_text(text, weight, size_px)
+    }
+
+    /// True when `ch` resolves to a real glyph in `MakoiPanema` or script fallback.
+    pub fn resolved_glyph_exists(&self, ch: char) -> bool {
         self.fonts.resolved_glyph_exists(ch)
     }
 
-    /// Releases font bytes, glyph cache, and any optional staging buffer back to the allocator.
+    /// Releases rasterized glyph bitmaps, glass scratch buffers, and staging back to the allocator.
     pub fn release_idle_caches(&mut self) {
         self.fonts.release_idle();
+        self.glass.release_idle();
         self.staging.clear();
         self.staging.shrink_to_fit();
+    }
+
+    /// Paints soft macOS drop shadow strictly outside a floating popup's rounded body while
+    /// keeping the captured desktop backdrop inside the body untouched for optical Liquid Glass.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint_popup_outer_shadow(
+        &self,
+        pixels: &mut [u32],
+        width_px: u32,
+        height_px: u32,
+        origin: Point,
+        body_dip: Rect,
+        radius_dip: f32,
+        scale: f32,
+        dark: bool,
+    ) {
+        let scale = scale.max(1.0);
+        let clip = PixelClip::from_size(width_px, height_px);
+        let body = scale_rect(body_dip, origin, scale);
+        paint_outer_shadow_only(
+            pixels,
+            width_px as usize,
+            clip,
+            body,
+            radius_dip * scale,
+            scale,
+            dark,
+        );
     }
 
     /// Renders `list` **directly in-place** into a premultiplied BGRA `pixels` slice (`0xAARRGGBB`),
@@ -123,23 +174,46 @@ impl CpuRenderer {
 
         for dirty in dirty_rects {
             let scaled_dirty = scale_rect(*dirty, Point::ZERO, scale);
-            let clip = PixelClip::from_rect(scaled_dirty, width_px, height_px);
-            if clip.is_empty() {
+            let base_clip = PixelClip::from_rect(scaled_dirty, width_px, height_px);
+            if base_clip.is_empty() {
                 continue;
             }
+            let mut clip_stack = vec![base_clip];
             let mut body_clip: Option<BodyClip> = None;
+
             for cmd in &list.commands {
-                draw_cmd(
-                    pixels,
-                    stride,
-                    clip,
-                    &mut body_clip,
-                    origin,
-                    cmd,
-                    scale,
-                    opaque_surface,
-                    &mut self.fonts,
-                );
+                match cmd {
+                    PaintCmd::PushClip(rect) => {
+                        let r = scale_rect(*rect, origin, scale);
+                        let cur = *clip_stack.last().unwrap_or(&base_clip);
+                        clip_stack.push(cur.intersect(r));
+                    }
+                    PaintCmd::PopClip => {
+                        if clip_stack.len() > 1 {
+                            clip_stack.pop();
+                        }
+                    }
+                    _ => {
+                        let cur_clip = *clip_stack.last().unwrap_or(&base_clip);
+                        if cur_clip.is_empty() {
+                            continue;
+                        }
+                        draw_cmd(
+                            pixels,
+                            width_px,
+                            height_px,
+                            cur_clip,
+                            &mut body_clip,
+                            origin,
+                            cmd,
+                            scale,
+                            opaque_surface,
+                            self.quality,
+                            &mut self.fonts,
+                            &mut self.glass,
+                        );
+                    }
+                }
             }
         }
     }
@@ -148,15 +222,19 @@ impl CpuRenderer {
 #[allow(clippy::too_many_arguments)]
 fn draw_cmd(
     pixels: &mut [u32],
-    stride: usize,
+    width_px: u32,
+    height_px: u32,
     clip: PixelClip,
     body_clip: &mut Option<BodyClip>,
     origin: Point,
     cmd: &PaintCmd,
     scale: f32,
     opaque_surface: bool,
+    quality: QualityTier,
     fonts: &mut LazyFontCache,
+    glass: &mut GlassScratch,
 ) {
+    let stride = width_px as usize;
     match cmd {
         PaintCmd::WindowBodyShadow {
             body,
@@ -187,6 +265,57 @@ fn draw_cmd(
                 rect: r,
                 radius: rad,
             });
+        }
+        PaintCmd::GlassPanel {
+            rect,
+            radius,
+            tint,
+            spec_top,
+            spec_bottom,
+            profile,
+            ..
+        } => {
+            let r = scale_rect(*rect, origin, scale);
+            let rad = *radius * scale;
+            render_glass_panel(
+                pixels,
+                width_px,
+                height_px,
+                clip,
+                r,
+                rad,
+                scale,
+                quality,
+                *profile,
+                *tint,
+                *spec_top,
+                *spec_bottom,
+                glass,
+            );
+        }
+        PaintCmd::ToolbarGlass {
+            rect,
+            radius,
+            tokens,
+            hovered,
+            pressed,
+        } => {
+            let r = scale_rect(*rect, origin, scale);
+            render_toolbar_glass(
+                pixels,
+                width_px,
+                height_px,
+                clip,
+                r,
+                *radius * scale,
+                scale,
+                quality,
+                GlassProfile::default(),
+                *tokens,
+                *hovered,
+                *pressed,
+                glass,
+            );
         }
         PaintCmd::TrafficLight {
             rect,
@@ -250,12 +379,20 @@ fn draw_cmd(
                 *color,
             );
         }
+        PaintCmd::Icon { rect, icon, color } => {
+            let r = scale_rect(*rect, origin, scale);
+            draw_icon(pixels, stride, clip, r, *icon, *color, scale);
+        }
         PaintCmd::Text {
             rect,
             text,
             font_size,
+            weight,
             color,
             align,
+            fade_left,
+            fade_bg,
+            quantized_sizes,
         } => {
             let r = scale_rect(*rect, origin, scale);
             fonts.draw_text_bgra(
@@ -265,8 +402,13 @@ fn draw_cmd(
                 r,
                 text,
                 *font_size * scale,
+                *weight,
                 *color,
                 *align,
+                *fade_left * scale,
+                *fade_bg,
+                *quantized_sizes,
+                scale,
             );
         }
         PaintCmd::PushClip(_) | PaintCmd::PopClip => {}

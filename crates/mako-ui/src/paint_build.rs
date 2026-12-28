@@ -1,17 +1,18 @@
-use mako_core::{Color, ColorMode, Point, Rect};
-use mako_theme::{SurfaceRole, ThemeSpec};
+use mako_core::{Color, ColorMode, Rect};
+use mako_theme::{ButtonRole, MaterialStyle, SurfaceRole, ThemeSpec};
 
-use crate::events::{MenuItem, TrafficButton, TrafficGlyph};
+use crate::events::{FontWeight, TrafficButton, TrafficGlyph};
 use crate::paint::{PaintCmd, PaintList, TextAlign};
+use crate::popup_paint::append_popup_commands;
 use crate::resolved::{MenuGeometry, ResolvedKind, ResolvedTree};
 
-pub(crate) struct InteractionState<'a> {
+pub(crate) struct InteractionState<'a, M> {
     pub active_window: bool,
     pub hovered_button: Option<&'a str>,
     pub pressed_button: Option<&'a str>,
     pub hovered_traffic: Option<TrafficButton>,
     pub pressed_traffic: Option<TrafficButton>,
-    pub menu_anchor: Option<Point>,
+    pub inline_popup: Option<MenuGeometry<M>>,
     pub hovered_menu_row: Option<usize>,
 }
 
@@ -19,13 +20,33 @@ pub(crate) struct InteractionState<'a> {
 pub(crate) fn build_paint_list<M: Clone>(
     tree: &ResolvedTree<M>,
     theme: &ThemeSpec,
-    state: &InteractionState<'_>,
+    state: &InteractionState<'_, M>,
 ) -> PaintList {
-    let mut cmds = Vec::with_capacity(tree.nodes.len() * 3 + 20);
+    let mut cmds = Vec::with_capacity(tree.nodes.len() * 3 + 24);
     let p = &theme.palette;
+    let dark = theme.mode == ColorMode::Dark;
     let body = Rect::new(0.0, 0.0, tree.window_size.width, tree.window_size.height);
+    let mut clipped_sidebar = false;
 
     for node in &tree.nodes {
+        let in_sidebar = tree.sidebar_clip_rect.is_some_and(|sb| {
+            matches!(
+                node.kind,
+                ResolvedKind::Button { .. } | ResolvedKind::Label { .. }
+            ) && node.rect.x >= sb.x - 1.0
+                && node.rect.right() <= sb.right() + 1.0
+                && node.rect.y >= sb.y - 1.0
+        });
+        if in_sidebar && !clipped_sidebar {
+            if let Some(sb) = tree.sidebar_clip_rect {
+                cmds.push(PaintCmd::PushClip(sb));
+                clipped_sidebar = true;
+            }
+        } else if !in_sidebar && clipped_sidebar {
+            cmds.push(PaintCmd::PopClip);
+            clipped_sidebar = false;
+        }
+
         match &node.kind {
             ResolvedKind::WindowBackdrop => {
                 cmds.push(PaintCmd::WindowBodyShadow {
@@ -35,11 +56,10 @@ pub(crate) fn build_paint_list<M: Clone>(
                     spec_top: p.spec_top,
                     spec_bottom: p.spec_bottom,
                     active: state.active_window,
-                    dark: theme.mode == ColorMode::Dark,
+                    dark,
                 });
             }
             ResolvedKind::Titlebar { title } => {
-                // Radius 0.0: the window-body SDF clip cleanly rounds only the top corners.
                 cmds.push(PaintCmd::LinearGradientRoundedRect {
                     rect: node.rect,
                     radius: 0.0,
@@ -50,8 +70,12 @@ pub(crate) fn build_paint_list<M: Clone>(
                     rect: node.rect,
                     text: title.clone(),
                     font_size: 13.0,
+                    weight: FontWeight::Semibold,
                     color: p.text_primary,
                     align: TextAlign::Center,
+                    fade_left: 0.0,
+                    fade_bg: p.titlebar_top,
+                    quantized_sizes: None,
                 });
                 cmds.push(PaintCmd::FillRoundedRect {
                     rect: Rect::new(node.rect.x, node.rect.bottom() - 1.0, node.rect.width, 1.0),
@@ -61,20 +85,44 @@ pub(crate) fn build_paint_list<M: Clone>(
             }
             ResolvedKind::SidebarFrame => {
                 let radius = theme.chrome.sidebar_radius;
-                cmds.push(PaintCmd::FillRoundedRect {
-                    rect: node.rect,
-                    radius,
-                    color: p.sidebar_bg,
-                });
-                cmds.push(PaintCmd::StrokeRoundedRect {
-                    rect: node.rect,
-                    radius,
-                    width: theme.hints.border_width,
-                    color: p.border_subtle,
-                });
+                if theme.material == MaterialStyle::LiquidGlass {
+                    cmds.push(PaintCmd::GlassPanel {
+                        rect: node.rect,
+                        radius,
+                        tint: p.sidebar_bg,
+                        spec_top: p.spec_top,
+                        spec_bottom: p.spec_bottom,
+                        profile: theme.glass,
+                        dark,
+                    });
+                } else {
+                    cmds.push(PaintCmd::FillRoundedRect {
+                        rect: node.rect,
+                        radius,
+                        color: p.sidebar_bg,
+                    });
+                    cmds.push(PaintCmd::StrokeRoundedRect {
+                        rect: node.rect,
+                        radius,
+                        width: theme.hints.border_width,
+                        color: p.border_subtle,
+                    });
+                }
             }
             ResolvedKind::Panel { role } => {
                 if *role == SurfaceRole::Inset && !theme.chrome.show_display_box {
+                    continue;
+                }
+                if *role == SurfaceRole::Glass && theme.material == MaterialStyle::LiquidGlass {
+                    cmds.push(PaintCmd::GlassPanel {
+                        rect: node.rect,
+                        radius: theme.chrome.sidebar_radius,
+                        tint: p.sidebar_bg,
+                        spec_top: p.spec_top,
+                        spec_bottom: p.spec_bottom,
+                        profile: theme.glass,
+                        dark,
+                    });
                     continue;
                 }
                 let (bg, radius) = match role {
@@ -98,57 +146,99 @@ pub(crate) fn build_paint_list<M: Clone>(
             ResolvedKind::Button {
                 id,
                 label,
+                icon,
                 role,
                 font_size,
+                font_weight,
                 keypad_style,
+                selected,
+                circular,
                 ..
             } => {
                 let hovered = state.hovered_button == Some(id.as_str());
                 let pressed = state.pressed_button == Some(id.as_str());
-                let (top, bottom, text_color) = theme.button_colors(*role, hovered, pressed);
-                let radius = if *keypad_style {
+                let (top, bottom, text_color, draw_border) = theme.button_appearance(
+                    *role,
+                    hovered,
+                    pressed,
+                    *selected,
+                    state.active_window,
+                    *keypad_style,
+                );
+                let radius = if *circular {
+                    node.rect.width.min(node.rect.height) * 0.5
+                } else if *keypad_style {
                     theme.hints.keypad_button_radius.min(node.rect.height * 0.5)
                 } else {
                     theme.hints.button_radius.min(node.rect.height * 0.5)
                 };
-                if top == bottom {
-                    cmds.push(PaintCmd::FillRoundedRect {
+
+                if *role == ButtonRole::Toolbar && theme.material == MaterialStyle::LiquidGlass {
+                    cmds.push(PaintCmd::ToolbarGlass {
                         rect: node.rect,
                         radius,
-                        color: top,
+                        tokens: theme.toolbar_glass,
+                        hovered,
+                        pressed,
                     });
                 } else {
-                    cmds.push(PaintCmd::LinearGradientRoundedRect {
+                    if top == bottom {
+                        cmds.push(PaintCmd::FillRoundedRect {
+                            rect: node.rect,
+                            radius,
+                            color: top,
+                        });
+                    } else {
+                        cmds.push(PaintCmd::LinearGradientRoundedRect {
+                            rect: node.rect,
+                            radius,
+                            top,
+                            bottom,
+                        });
+                    }
+                    if draw_border {
+                        cmds.push(PaintCmd::StrokeRoundedRect {
+                            rect: node.rect,
+                            radius,
+                            width: theme.hints.border_width,
+                            color: if hovered {
+                                p.border_strong
+                            } else {
+                                p.border_subtle
+                            },
+                        });
+                    }
+                }
+
+                if let Some(kind) = icon {
+                    cmds.push(PaintCmd::Icon {
                         rect: node.rect,
-                        radius,
-                        top,
-                        bottom,
+                        icon: *kind,
+                        color: text_color,
+                    });
+                } else if !label.is_empty() {
+                    cmds.push(PaintCmd::Text {
+                        rect: node.rect,
+                        text: label.clone(),
+                        font_size: *font_size,
+                        weight: *font_weight,
+                        color: text_color,
+                        align: TextAlign::Center,
+                        fade_left: 0.0,
+                        fade_bg: top,
+                        quantized_sizes: None,
                     });
                 }
-                cmds.push(PaintCmd::StrokeRoundedRect {
-                    rect: node.rect,
-                    radius,
-                    width: theme.hints.border_width,
-                    color: if hovered {
-                        p.border_strong
-                    } else {
-                        p.border_subtle
-                    },
-                });
-                cmds.push(PaintCmd::Text {
-                    rect: node.rect,
-                    text: label.clone(),
-                    font_size: *font_size,
-                    color: text_color,
-                    align: TextAlign::Center,
-                });
             }
             ResolvedKind::Label {
                 text,
                 font_size,
+                weight,
                 align,
                 secondary,
                 color_override,
+                fade_left,
+                quantized_sizes,
                 ..
             } => {
                 let color = color_override.unwrap_or(if *secondary {
@@ -156,24 +246,35 @@ pub(crate) fn build_paint_list<M: Clone>(
                 } else {
                     p.text_primary
                 });
+                let fade_bg = if theme.chrome.show_display_box && *fade_left > 0.0 {
+                    p.inset_bg
+                } else {
+                    p.window_bg
+                };
                 cmds.push(PaintCmd::Text {
                     rect: node.rect,
                     text: text.clone(),
                     font_size: *font_size,
+                    weight: *weight,
                     color,
                     align: *align,
+                    fade_left: *fade_left,
+                    fade_bg,
+                    quantized_sizes: *quantized_sizes,
                 });
             }
             ResolvedKind::Container { .. } => {}
         }
     }
 
+    if clipped_sidebar {
+        cmds.push(PaintCmd::PopClip);
+    }
+
     paint_traffic_lights(tree, theme, state, &mut cmds);
 
-    if let Some(anchor) = state.menu_anchor
-        && let Some(menu_geom) = tree.resolve_menu(anchor)
-    {
-        paint_context_menu(&menu_geom, theme, state.hovered_menu_row, &mut cmds);
+    if let Some(menu_geom) = &state.inline_popup {
+        append_popup_commands(menu_geom, theme, state.hovered_menu_row, false, &mut cmds);
     }
 
     PaintList {
@@ -185,7 +286,7 @@ pub(crate) fn build_paint_list<M: Clone>(
 fn paint_traffic_lights<M>(
     tree: &ResolvedTree<M>,
     theme: &ThemeSpec,
-    state: &InteractionState<'_>,
+    state: &InteractionState<'_, M>,
     cmds: &mut Vec<PaintCmd>,
 ) {
     let p = &theme.palette;
@@ -218,92 +319,5 @@ fn paint_traffic_lights<M>(
             border: Color::rgba(0, 0, 0, 56),
             glyph: if show_glyphs { glyph } else { None },
         });
-    }
-}
-
-fn paint_context_menu<M>(
-    geom: &MenuGeometry<M>,
-    theme: &ThemeSpec,
-    hovered_row: Option<usize>,
-    cmds: &mut Vec<PaintCmd>,
-) {
-    let p = &theme.palette;
-    let radius = theme.hints.menu_radius;
-    cmds.push(PaintCmd::FillRoundedRect {
-        rect: geom.bounds.expand(2.0),
-        radius: radius + 2.0,
-        color: Color::rgba(0, 0, 0, 56),
-    });
-    cmds.push(PaintCmd::FillRoundedRect {
-        rect: geom.bounds,
-        radius,
-        color: p.popup_bg,
-    });
-    cmds.push(PaintCmd::StrokeRoundedRect {
-        rect: geom.bounds,
-        radius,
-        width: theme.hints.border_width,
-        color: p.border_strong,
-    });
-
-    for (idx, (row_rect, item)) in geom.rows.iter().enumerate() {
-        match item {
-            MenuItem::Separator => {
-                let y = row_rect.y + row_rect.height * 0.5;
-                cmds.push(PaintCmd::FillRoundedRect {
-                    rect: Rect::new(row_rect.x + 6.0, y, row_rect.width - 12.0, 1.0),
-                    radius: 0.0,
-                    color: p.border_subtle,
-                });
-            }
-            MenuItem::Action {
-                label,
-                shortcut,
-                enabled,
-                ..
-            } => {
-                let hovered = *enabled && hovered_row == Some(idx);
-                if hovered {
-                    cmds.push(PaintCmd::FillRoundedRect {
-                        rect: *row_rect,
-                        radius: (radius - 4.0).max(3.0),
-                        color: p.menu_hover_bg,
-                    });
-                }
-                let text_color = if !enabled {
-                    p.text_secondary
-                } else if hovered {
-                    p.menu_hover_text
-                } else {
-                    p.text_primary
-                };
-                let label_rect = Rect::new(
-                    row_rect.x + 10.0,
-                    row_rect.y,
-                    (row_rect.width - 20.0).max(0.0),
-                    row_rect.height,
-                );
-                cmds.push(PaintCmd::Text {
-                    rect: label_rect,
-                    text: label.clone(),
-                    font_size: 13.0,
-                    color: text_color,
-                    align: TextAlign::Left,
-                });
-                if let Some(sc) = shortcut {
-                    cmds.push(PaintCmd::Text {
-                        rect: label_rect,
-                        text: sc.clone(),
-                        font_size: 12.0,
-                        color: if hovered {
-                            p.menu_hover_text
-                        } else {
-                            p.text_secondary
-                        },
-                        align: TextAlign::Right,
-                    });
-                }
-            }
-        }
     }
 }

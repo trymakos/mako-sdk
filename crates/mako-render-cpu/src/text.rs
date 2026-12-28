@@ -1,78 +1,99 @@
 use std::collections::HashMap;
-use std::path::Path;
+use std::sync::LazyLock;
 
-use fontdue::{Font, FontSettings, Metrics};
+use fontdue::Metrics;
 use mako_core::{Color, Rect};
-use mako_ui::TextAlign;
+use mako_glass::PixelClip;
+use mako_ui::{FontWeight, TextAlign};
 
-use crate::sdf::{PixelClip, blend_premul_over};
+use crate::sdf::blend_premul_over;
+use crate::typeface::IpanemaFaces;
 
-const MAX_CACHED_GLYPHS: usize = 384;
+const MAX_CACHED_GLYPHS: usize = 256;
+/// Baseline offset fraction for `MakoiPanema` cap-height centering inside a line box.
+const BASELINE_RATIO: f32 = 0.354;
+/// Gentle macOS-calibrated stem-darkening gamma (`mako/crates/mako-ui/src/text.rs`).
+const LETTER_GAMMA: f32 = 0.86;
+const LIGHT_LETTERS: [f32; 11] = [
+    0.0, 0.35, 0.45, 0.55, 0.65, 0.76, 0.83, 0.92, 0.98, 0.99, 1.0,
+];
+const COLOURS: &[(f32, f32)] = &[
+    (0.32, 0.0),
+    (0.4, 0.26),
+    (0.6, 0.27),
+    (0.7, 0.5),
+    (0.8, 0.51),
+    (0.88, 0.75),
+    (1.0, 1.0),
+];
+const GREYS: &[(f32, f32)] = &[(0.52, 0.0), (0.6, 1.0)];
+const OF_THE_MACS: f32 = 0.85;
+const CURVES: usize = 16;
 
 pub(crate) struct CachedGlyph {
     pub metrics: Metrics,
     pub bitmap: Vec<u8>,
 }
 
-/// Lazy single-font rasterizer with zero-RAM vector symbol fallback (`⌫`, `≡`, superscripts)
-/// and full idle release back to 0 bytes.
+/// Embedded `MakoiPanema` rasterizer with macOS ink calibration, quantized auto-scaling,
+/// tabular digits, 24 DIP left-edge fade mask, and low-RAM idle cache release.
 pub(crate) struct LazyFontCache {
-    primary: Option<Font>,
-    attempted_primary: bool,
-    glyphs: HashMap<(char, u16), CachedGlyph>,
+    faces: IpanemaFaces,
+    glyphs: HashMap<(FontWeight, char, u16), CachedGlyph>,
+    gamma_lut: [u8; 256],
 }
 
 impl LazyFontCache {
     pub(crate) fn new() -> Self {
+        let mut gamma_lut = [0u8; 256];
+        for (i, slot) in gamma_lut.iter_mut().enumerate() {
+            let v = i as f32 / 255.0;
+            *slot = (v.powf(LETTER_GAMMA) * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
+        }
         Self {
-            primary: None,
-            attempted_primary: false,
+            faces: IpanemaFaces::new(),
             glyphs: HashMap::new(),
+            gamma_lut,
         }
     }
 
     pub(crate) fn has_cached_resources(&self) -> bool {
-        self.primary.is_some() || !self.glyphs.is_empty()
+        !self.glyphs.is_empty()
     }
 
-    pub(crate) fn resolved_glyph_exists(&mut self, ch: char) -> bool {
-        if is_vector_symbol(ch) || superscript_base(ch).is_some() {
+    pub(crate) fn regular_subset_glyph_count(&self) -> usize {
+        self.faces.regular_subset_glyph_count()
+    }
+
+    pub(crate) fn resolved_glyph_exists(&self, ch: char) -> bool {
+        if script_fallback(ch).is_some() {
             return true;
         }
-        self.ensure_primary_loaded();
-        self.primary
-            .as_ref()
-            .is_some_and(|f| f.lookup_glyph_index(ch) != 0)
+        self.faces.has_glyph(FontWeight::Regular, ch)
     }
 
-    /// Releases font bytes and all cached glyphs back to the allocator for < 1 MB idle RAM.
+    /// Drops all rasterized glyph bitmaps and secondary faces at idle.
+    ///
+    /// Keeps the tiny 489-glyph `MakoiPanema` Regular subset warm so waking up to type a digit
+    /// incurs zero >20 MB font re-parse spikes.
     pub(crate) fn release_idle(&mut self) {
-        self.primary = None;
-        self.attempted_primary = false;
+        self.faces.trim_idle();
         self.glyphs.clear();
         self.glyphs.shrink_to_fit();
     }
 
-    pub(crate) fn measure_text(&mut self, text: &str, size_px: f32) -> (f32, f32) {
-        self.ensure_primary_loaded();
+    pub(crate) fn measure_text(&mut self, text: &str, weight: FontWeight, size_px: f32) -> f32 {
         let px = size_px.max(8.0);
-        if self.primary.is_none() {
-            return (text.chars().count() as f32 * px * 0.55, px);
-        }
         let mut width = 0.0_f32;
         for ch in text.chars() {
-            if is_vector_symbol(ch) {
-                width += px * 0.85;
-            } else if let Some(base) = superscript_base(ch) {
-                let sup_px = (px * 0.65).max(8.0);
-                width += self
-                    .rasterize(base, sup_px)
-                    .map_or(sup_px * 0.55, |g| g.metrics.advance_width);
-            } else if let Some(glyph) = self.rasterize(ch, px) {
+            let (draw_ch, draw_px, _) = self.resolve_char(weight, ch, px);
+            if let Some(glyph) = self.rasterize(weight, draw_ch, draw_px) {
                 width += glyph.metrics.advance_width;
+            } else {
+                width += draw_px * 0.55;
             }
         }
-        (width, px)
+        width
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -84,8 +105,13 @@ impl LazyFontCache {
         rect: Rect,
         text: &str,
         size_px: f32,
+        weight: FontWeight,
         color: Color,
         align: TextAlign,
+        fade_left_px: f32,
+        fade_bg: Color,
+        quantized_sizes: Option<&'static [f32]>,
+        scale: f32,
     ) {
         if text.is_empty() || color.a == 0 {
             return;
@@ -95,40 +121,31 @@ impl LazyFontCache {
             return;
         }
 
-        let mut effective_px = size_px.max(8.0);
-        let (mut text_w, _) = self.measure_text(text, effective_px);
-        if text_w > rect.width && rect.width > 16.0 && effective_px > 16.0 {
-            let ratio = (rect.width / text_w).clamp(0.45, 1.0);
-            effective_px = (effective_px * ratio).floor().max(14.0);
-            text_w = self.measure_text(text, effective_px).0;
-        }
+        let (effective_px, text_w) = if let Some(steps) = quantized_sizes {
+            self.pick_quantized_size(text, weight, steps, rect.width, scale)
+        } else {
+            let mut px = size_px.max(8.0);
+            let mut w = self.measure_text(text, weight, px);
+            if fade_left_px <= 0.0 && w > rect.width && rect.width > 16.0 && px > 14.0 {
+                let ratio = (rect.width / w).clamp(0.45, 1.0);
+                px = (px * ratio).floor().max(12.0);
+                w = self.measure_text(text, weight, px);
+            }
+            (px, w)
+        };
 
         let start_x = match align {
             TextAlign::Left => rect.x,
             TextAlign::Center => rect.x + (rect.width - text_w) * 0.5,
             TextAlign::Right => rect.right() - text_w,
         };
-        let baseline_y = rect.y + (rect.height + effective_px * 0.72) * 0.5;
+        let baseline_y = rect.y + rect.height * 0.5 + effective_px * BASELINE_RATIO;
+        let curve = letter_curve(color);
 
         let mut pen_x = start_x;
         for ch in text.chars() {
-            if is_vector_symbol(ch) {
-                let adv = effective_px * 0.85;
-                let sym_rect = Rect::new(
-                    pen_x,
-                    rect.y + (rect.height - effective_px) * 0.5,
-                    adv,
-                    effective_px,
-                );
-                draw_vector_symbol(pixels, stride, sub, sym_rect, ch, color);
-                pen_x += adv;
-                continue;
-            }
-            let (draw_ch, draw_px, y_lift) = match superscript_base(ch) {
-                Some(base) => (base, (effective_px * 0.65).max(8.0), effective_px * 0.34),
-                None => (ch, effective_px, 0.0),
-            };
-            let Some(glyph) = self.rasterize(draw_ch, draw_px) else {
+            let (draw_ch, draw_px, y_lift) = self.resolve_char(weight, ch, effective_px);
+            let Some(glyph) = self.rasterize(weight, draw_ch, draw_px) else {
                 pen_x += draw_px * 0.55;
                 continue;
             };
@@ -150,146 +167,138 @@ impl LazyFontCache {
                     if px < sub.x0 || px >= sub.x1 {
                         continue;
                     }
-                    let cov = glyph.bitmap[row * gw + col];
-                    if cov == 0 {
+                    let raw = glyph.bitmap[row * gw + col];
+                    if raw == 0 {
                         continue;
                     }
+                    let cov = match curve {
+                        Some(lut) => lut[usize::from(raw)],
+                        None => raw,
+                    };
                     let idx = row_off + px as usize;
                     pixels[idx] = blend_premul_over(pixels[idx], color, f32::from(cov) / 255.0);
                 }
             }
             pen_x += glyph.metrics.advance_width;
         }
+
+        // Left-edge 24 DIP fade mask when right-aligned display overflows to the left.
+        if align == TextAlign::Right
+            && fade_left_px > 0.5
+            && text_w > rect.width + 0.5
+            && start_x < rect.x
+        {
+            let fade_w = fade_left_px.min(rect.width).max(1.0);
+            let fx0 = sub.x0;
+            let fx1 = ((rect.x + fade_w).ceil() as i32).min(sub.x1);
+            for y in sub.y0..sub.y1 {
+                let row_off = y as usize * stride;
+                for x in fx0..fx1 {
+                    let t = ((x as f32 + 0.5 - rect.x) / fade_w).clamp(0.0, 1.0);
+                    let idx = row_off + x as usize;
+                    pixels[idx] = blend_premul_over(pixels[idx], fade_bg, 1.0 - t);
+                }
+            }
+        }
     }
 
-    fn rasterize(&mut self, ch: char, size_px: f32) -> Option<&CachedGlyph> {
-        self.ensure_primary_loaded();
+    fn pick_quantized_size(
+        &mut self,
+        text: &str,
+        weight: FontWeight,
+        steps_dip: &[f32],
+        available_w: f32,
+        scale: f32,
+    ) -> (f32, f32) {
+        let mut last_px = 26.0 * scale;
+        let mut last_w = 0.0;
+        for &dip in steps_dip {
+            let px = (dip * scale).round().max(8.0);
+            let w = self.measure_text(text, weight, px);
+            last_px = px;
+            last_w = w;
+            if w <= available_w {
+                return (px, w);
+            }
+        }
+        (last_px, last_w)
+    }
+
+    fn resolve_char(&self, weight: FontWeight, ch: char, px: f32) -> (char, f32, f32) {
+        if let Some((base, is_sup)) = script_fallback(ch)
+            && !self.faces.has_glyph(weight, ch)
+        {
+            let sub_px = (px * 0.62).max(8.0);
+            let lift = if is_sup { px * 0.34 } else { -px * 0.14 };
+            return (base, sub_px, lift);
+        }
+        (ch, px, 0.0)
+    }
+
+    fn rasterize(&mut self, weight: FontWeight, ch: char, size_px: f32) -> Option<&CachedGlyph> {
         let px_key = size_px.round().clamp(8.0, 200.0) as u16;
-        let key = (ch, px_key);
+        let key = (weight, ch, px_key);
         if !self.glyphs.contains_key(&key) {
             if self.glyphs.len() >= MAX_CACHED_GLYPHS {
                 self.glyphs.clear();
             }
-            let font = self.primary.as_ref()?;
-            let (metrics, bitmap) = font.rasterize(ch, f32::from(px_key));
+            let font = self.faces.face_for(weight, ch)?;
+            let (metrics, mut bitmap) = font.rasterize(ch, f32::from(px_key));
+            for b in &mut bitmap {
+                *b = self.gamma_lut[usize::from(*b)];
+            }
             self.glyphs.insert(key, CachedGlyph { metrics, bitmap });
         }
         self.glyphs.get(&key)
     }
-
-    fn ensure_primary_loaded(&mut self) {
-        if self.attempted_primary {
-            return;
-        }
-        self.attempted_primary = true;
-        let candidates: &[&str] = if cfg!(windows) {
-            &[
-                r"C:\Windows\Fonts\segoeui.ttf",
-                r"C:\Windows\Fonts\arial.ttf",
-                r"C:\Windows\Fonts\calibri.ttf",
-            ]
-        } else {
-            &[
-                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                "/usr/share/fonts/TTF/DejaVuSans.ttf",
-                "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-                "/usr/share/fonts/noto/NotoSans-Regular.ttf",
-            ]
-        };
-        for path in candidates {
-            if Path::new(path).exists()
-                && let Ok(bytes) = std::fs::read(path)
-                && let Ok(font) = Font::from_bytes(bytes, FontSettings::default())
-            {
-                self.primary = Some(font);
-                return;
-            }
-        }
-    }
 }
 
-const fn is_vector_symbol(ch: char) -> bool {
-    matches!(ch, '⌫' | '≡')
-}
-
-const fn superscript_base(ch: char) -> Option<char> {
+const fn script_fallback(ch: char) -> Option<(char, bool)> {
     match ch {
-        'ˣ' => Some('x'),
-        'ʸ' => Some('y'),
+        'ˣ' => Some(('x', true)),
+        'ʸ' => Some(('y', true)),
+        '²' => Some(('2', true)),
+        '³' => Some(('3', true)),
+        '¹' => Some(('1', true)),
+        '⁻' => Some(('-', true)),
+        '₀' => Some(('0', false)),
+        '₁' => Some(('1', false)),
+        '₂' => Some(('2', false)),
         _ => None,
     }
 }
 
-fn draw_vector_symbol(
-    pixels: &mut [u32],
-    stride: usize,
-    clip: PixelClip,
-    rect: Rect,
-    ch: char,
-    color: Color,
-) {
-    let sub = clip.intersect(rect.expand(1.0));
-    if sub.is_empty() {
-        return;
-    }
-    let stroke = (rect.height * 0.085).max(1.1);
-    let half = stroke * 0.5;
-    let x0 = rect.x + rect.width * 0.12;
-    let x1 = rect.x + rect.width * 0.88;
-    let cy = rect.y + rect.height * 0.50;
-
-    for y in sub.y0..sub.y1 {
-        let py = y as f32 + 0.5;
-        let row = y as usize * stride;
-        for x in sub.x0..sub.x1 {
-            let px = x as f32 + 0.5;
-            let d =
-                match ch {
-                    '≡' => {
-                        let dy = rect.height * 0.23;
-                        let d1 = seg(px, py, x0, cy - dy, x1, cy - dy);
-                        let d2 = seg(px, py, x0, cy, x1, cy);
-                        let d3 = seg(px, py, x0, cy + dy, x1, cy + dy);
-                        d1.min(d2).min(d3) - half
-                    }
-                    '⌫' => {
-                        let tip_x = rect.x + rect.width * 0.10;
-                        let mid_x = rect.x + rect.width * 0.34;
-                        let right_x = rect.x + rect.width * 0.90;
-                        let top_y = rect.y + rect.height * 0.24;
-                        let bot_y = rect.y + rect.height * 0.76;
-                        let outline = seg(px, py, tip_x, cy, mid_x, top_y)
-                            .min(seg(px, py, mid_x, top_y, right_x, top_y))
-                            .min(seg(px, py, right_x, top_y, right_x, bot_y))
-                            .min(seg(px, py, right_x, bot_y, mid_x, bot_y))
-                            .min(seg(px, py, mid_x, bot_y, tip_x, cy));
-                        let cx_x = rect.x + rect.width * 0.60;
-                        let arm = rect.height * 0.14;
-                        let cross = seg(px, py, cx_x - arm, cy - arm, cx_x + arm, cy + arm)
-                            .min(seg(px, py, cx_x - arm, cy + arm, cx_x + arm, cy - arm));
-                        outline.min(cross) - half
-                    }
-                    _ => 10.0,
-                };
-            if d < 0.5 {
-                let idx = row + x as usize;
-                pixels[idx] = blend_premul_over(pixels[idx], color, (0.5 - d).clamp(0.0, 1.0));
-            }
-        }
-    }
-}
-
-#[inline]
-fn seg(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
-    let abx = bx - ax;
-    let aby = by - ay;
-    let len2 = abx * abx + aby * aby;
-    let t = if len2 > 0.0 {
-        (((px - ax) * abx + (py - ay) * aby) / len2).clamp(0.0, 1.0)
-    } else {
-        0.0
+fn letter_curve(color: Color) -> Option<&'static [u8; 256]> {
+    static ALL: LazyLock<[[u8; 256]; CURVES]> = LazyLock::new(|| {
+        std::array::from_fn(|n| {
+            let part = (n + 1) as f32 / CURVES as f32 * OF_THE_MACS;
+            std::array::from_fn(|kept| {
+                let kept = kept as f32 / 255.0;
+                let tenth = kept.powf(1.0 / LETTER_GAMMA) * 10.0;
+                let at = (tenth as usize).min(9);
+                let mac = LIGHT_LETTERS[at]
+                    + (LIGHT_LETTERS[at + 1] - LIGHT_LETTERS[at]) * (tenth - at as f32);
+                ((kept + (mac - kept) * part) * 255.0 + 0.5) as u8
+            })
+        })
+    });
+    let r = f32::from(color.r) / 255.0;
+    let g = f32::from(color.g) / 255.0;
+    let b = f32::from(color.b) / 255.0;
+    let light = r * 0.2126 + g * 0.7152 + b * 0.0722;
+    let by = |steps: &[(f32, f32)]| {
+        steps
+            .windows(2)
+            .find(|pair| light <= pair[1].0)
+            .map_or(1.0, |pair| {
+                let ((from, low), (to, high)) = (pair[0], pair[1]);
+                low + (high - low) * ((light - from) / (to - from)).max(0.0)
+            })
     };
-    let dx = px - (ax + abx * t);
-    let dy = py - (ay + aby * t);
-    (dx * dx + dy * dy).sqrt()
+    let most = r.max(g).max(b);
+    let least = r.min(g).min(b);
+    let coloured = ((most - least - 0.08) / 0.12).clamp(0.0, 1.0);
+    let strength = by(GREYS) * (1.0 - coloured) + by(COLOURS) * coloured;
+    let n = (strength * CURVES as f32).round() as usize;
+    n.checked_sub(1).map(|n| &ALL[n])
 }

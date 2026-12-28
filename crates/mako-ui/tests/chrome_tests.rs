@@ -1,7 +1,8 @@
 use mako_core::{ColorMode, Locale, Point, QualityTier, ThemeId};
 use mako_theme::ButtonRole;
 use mako_ui::{
-    Command, Element, HitZone, Label, LayoutStyle, MakoApp, TrafficButton, UiSession, ViewContext,
+    Command, ContextMenu, Element, HitZone, IconKind, Key, KeyEvent, Label, LayoutStyle, MakoApp,
+    MenuItem, Modifiers, PaintCmd, PopupAnchor, TrafficButton, UiSession, ViewContext,
     WindowScaffold,
 };
 
@@ -13,6 +14,7 @@ struct DummyApp {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Msg {
     Clicked,
+    MenuPicked,
 }
 
 impl MakoApp for DummyApp {
@@ -23,32 +25,51 @@ impl MakoApp for DummyApp {
     }
 
     fn update(&mut self, message: Self::Message) -> Vec<Command> {
-        if message == Msg::Clicked {
+        if message == Msg::Clicked || message == Msg::MenuPicked {
             self.clicks += 1;
         }
         Vec::new()
     }
 
     fn view(&self, _ctx: &ViewContext<'_>) -> Element<Self::Message> {
-        let toolbar = Element::hstack(vec![
-            Element::spacer(1.0),
-            Element::button("tb-btn", "T", Msg::Clicked)
-                .role(ButtonRole::Toolbar)
-                .style(LayoutStyle::default().width(28.0).height(28.0))
-                .into_element(),
-        ])
-        .into_element();
+        let menu = ContextMenu::new(vec![
+            MenuItem::action("pick", "Pick Me", Msg::MenuPicked).checked(true),
+        ]);
+        let left_btn = Element::button("btn-side", "", Msg::Clicked)
+            .icon(IconKind::Sidebar)
+            .role(ButtonRole::Toolbar)
+            .circular()
+            .style(LayoutStyle::default().width(30.0).height(30.0))
+            .into_element();
+        let right_btn = Element::button("btn-mode", "", Msg::Clicked)
+            .icon(IconKind::CalculatorMode)
+            .role(ButtonRole::Toolbar)
+            .circular()
+            .opens_menu(menu.clone())
+            .style(LayoutStyle::default().width(30.0).height(30.0))
+            .into_element();
 
         let body = Element::vstack(vec![
             Label::new("Body")
-                .style(LayoutStyle::default().width(220.0).height(120.0))
+                .style(LayoutStyle::default().width(208.0).height(326.0))
                 .into_element(),
         ])
         .into_element();
 
-        let mut scaffold = WindowScaffold::new("Demo", body).toolbar(toolbar);
+        let mut scaffold = WindowScaffold::new("Demo", body)
+            .header_left(left_btn)
+            .header_right(right_btn)
+            .sidebar_header(
+                Element::button("btn-sb-close", "", Msg::Clicked)
+                    .icon(IconKind::Sidebar)
+                    .role(ButtonRole::Toolbar)
+                    .circular()
+                    .style(LayoutStyle::default().width(30.0).height(30.0))
+                    .into_element(),
+            )
+            .context_menu(menu);
         if self.sidebar {
-            scaffold = scaffold.sidebar(180.0, Label::new("Side").into_element());
+            scaffold = scaffold.sidebar(220.0, Label::new("Side").into_element());
         }
         Element::WindowScaffold(scaffold)
     }
@@ -84,7 +105,6 @@ fn traffic_lights_emit_quit_and_minimize_without_triggering_caption() {
     assert_eq!(session.hit_zone(close_pt), HitZone::Client);
     assert_eq!(session.hit_zone(min_pt), HitZone::Client);
 
-    // Empty header space between traffic lights and right toolbar button drags window.
     let header = session.resolved_tree().header_rect;
     let drag_pt = Point::new(
         header.x + header.width * 0.5,
@@ -92,7 +112,6 @@ fn traffic_lights_emit_quit_and_minimize_without_triggering_caption() {
     );
     assert_eq!(session.hit_zone(drag_pt), HitZone::Caption);
 
-    // Clicking Close emits Command::Quit; clicking Minimize emits Command::Minimize.
     session.handle_left_down(close_pt);
     session.handle_left_up(close_pt);
     assert_eq!(session.take_commands(), vec![Command::Quit]);
@@ -114,9 +133,7 @@ fn outside_rounded_squircle_hit_zone_is_transparent() {
         QualityTier::Balanced,
         Locale::EnUs,
     );
-    // Top-left corner (1, 1) is outside a 26 DIP rounded squircle radius.
     assert_eq!(session.hit_zone(Point::new(1.0, 1.0)), HitZone::Transparent);
-    // Center of window is always inside.
     let s = session.window_size();
     assert_eq!(
         session.hit_zone(Point::new(s.width * 0.5, s.height * 0.5)),
@@ -125,7 +142,7 @@ fn outside_rounded_squircle_hit_zone_is_transparent() {
 }
 
 #[test]
-fn window_scaffold_golden_gate_vs_macos10_body_and_sidebar_geometry() {
+fn golden_gate_open_sidebar_relocates_traffic_lights_and_matches_460x378() {
     let mut session = UiSession::new(
         DummyApp {
             sidebar: true,
@@ -137,12 +154,69 @@ fn window_scaffold_golden_gate_vs_macos10_body_and_sidebar_geometry() {
         Locale::EnUs,
     );
     let gg_size = session.window_size();
-    assert_eq!(session.resolved_tree().window_radius, 26.0);
+    assert_eq!((gg_size.width, gg_size.height), (460.0, 378.0));
+    let close = session
+        .resolved_tree()
+        .traffic_light_rect(TrafficButton::Close);
+    assert_eq!((close.x, close.y), (20.0, 20.0));
+
+    let frame = session.render_frame();
+    assert!(
+        frame
+            .paint_list
+            .commands
+            .iter()
+            .any(|c| matches!(c, PaintCmd::GlassPanel { .. }))
+    );
+    assert!(
+        frame
+            .paint_list
+            .commands
+            .iter()
+            .any(|c| matches!(c, PaintCmd::ToolbarGlass { .. }))
+    );
 
     session.set_theme(ThemeId::MacOs10);
     let m10_size = session.window_size();
     assert!(session.resolved_tree().window_radius < 14.0);
     assert_ne!(gg_size, m10_size);
+}
+
+#[test]
+fn button_with_opens_menu_anchors_popup_below_button_and_supports_keyboard() {
+    let mut session = UiSession::new(
+        DummyApp {
+            sidebar: false,
+            clicks: 0,
+        },
+        ThemeId::GoldenGate,
+        ColorMode::Dark,
+        QualityTier::Balanced,
+        Locale::EnUs,
+    );
+    let btn_rect = session.resolved_tree().rect_by_id("btn-mode").unwrap();
+    let center = Point::new(
+        btn_rect.x + btn_rect.width * 0.5,
+        btn_rect.y + btn_rect.height * 0.5,
+    );
+    session.handle_left_down(center);
+    session.handle_left_up(center);
+
+    let (anchor, geom) = session.open_popup().expect("popup should open");
+    assert_eq!(anchor, PopupAnchor::BelowRect(btn_rect));
+    assert_eq!(geom.rows.len(), 1);
+
+    // ArrowDown highlights first action, Enter invokes it.
+    assert!(session.handle_key(KeyEvent {
+        key: Key::ArrowDown,
+        modifiers: Modifiers::default(),
+    }));
+    assert!(session.handle_key(KeyEvent {
+        key: Key::Enter,
+        modifiers: Modifiers::default(),
+    }));
+    assert_eq!(session.app().clicks, 1);
+    assert!(session.open_popup().is_none());
 }
 
 #[test]
@@ -163,21 +237,15 @@ fn shadow_dirty_flag_triggers_on_focus_and_color_mode_change() {
 
     session.set_active(false);
     let after_blur = session.render_frame();
-    assert!(
-        after_blur.shadow_dirty,
-        "losing focus must repaint outer 20 DIP drop shadow"
-    );
+    assert!(after_blur.shadow_dirty);
 
     session.set_color_mode(ColorMode::Light);
     let after_light = session.render_frame();
-    assert!(
-        after_light.shadow_dirty,
-        "Dark->Light switch must repaint outer 20 DIP drop shadow"
-    );
+    assert!(after_light.shadow_dirty);
 }
 
 #[test]
-fn deactivate_closes_context_menu_and_cancel_press_clears_state() {
+fn deactivate_and_cancel_press_clears_state() {
     let mut session = UiSession::new(
         DummyApp {
             sidebar: false,
@@ -194,7 +262,6 @@ fn deactivate_closes_context_menu_and_cancel_press_clears_state() {
     let close_pt = Point::new(close_rect.x + 6.0, close_rect.y + 6.0);
     assert!(session.handle_left_down(close_pt));
     assert!(session.cancel_pointer_press());
-    // Releasing after capture loss must NOT trigger Quit.
     let _ = session.handle_left_up(close_pt);
     assert!(session.take_commands().is_empty());
 }

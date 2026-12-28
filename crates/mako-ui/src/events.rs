@@ -1,4 +1,37 @@
-use mako_core::{ColorMode, QualityTier, ThemeId};
+use mako_core::{ColorMode, Point, QualityTier, Rect, ThemeId};
+
+/// Analytic vector icon identifiers painted crisply at any DPI by renderers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum IconKind {
+    Sidebar,
+    CalculatorMode,
+    Trash,
+    Backspace,
+    PlusMinus,
+    Divide,
+    Multiply,
+    Minus,
+    Plus,
+    Equals,
+    Checkmark,
+}
+
+/// Font weight slot mapped onto embedded `MakoiPanema` faces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum FontWeight {
+    #[default]
+    Regular,
+    Semibold,
+}
+
+/// Anchor for a canonical floating `ContextMenu` / button popup in window-local DIPs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PopupAnchor {
+    /// Context menu opened at a right-click cursor position.
+    Cursor(Point),
+    /// Menu opened below a button (e.g., top-right Calculator Mode menu trigger).
+    BelowRect(Rect),
+}
 
 /// Canonical context-menu entry owned by `mako-ui`.
 #[derive(Debug, Clone, PartialEq)]
@@ -8,6 +41,9 @@ pub enum MenuItem<M> {
         label: String,
         shortcut: Option<String>,
         enabled: bool,
+        checked: bool,
+        destructive: bool,
+        icon: Option<IconKind>,
         on_select: M,
     },
     Separator,
@@ -20,6 +56,9 @@ impl<M> MenuItem<M> {
             label: label.into(),
             shortcut: None,
             enabled: true,
+            checked: false,
+            destructive: false,
+            icon: None,
             on_select,
         }
     }
@@ -37,9 +76,30 @@ impl<M> MenuItem<M> {
         }
         self
     }
+
+    pub fn checked(mut self, is_checked: bool) -> Self {
+        if let Self::Action { checked, .. } = &mut self {
+            *checked = is_checked;
+        }
+        self
+    }
+
+    pub fn destructive(mut self, is_destructive: bool) -> Self {
+        if let Self::Action { destructive, .. } = &mut self {
+            *destructive = is_destructive;
+        }
+        self
+    }
+
+    pub fn icon(mut self, kind: IconKind) -> Self {
+        if let Self::Action { icon, .. } = &mut self {
+            *icon = Some(kind);
+        }
+        self
+    }
 }
 
-/// Canonical context menu attached to a window or surface.
+/// Canonical context menu attached to a window or menu-trigger button.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ContextMenu<M> {
     pub items: Vec<MenuItem<M>>,
@@ -69,6 +129,8 @@ pub enum Key {
     Backspace,
     Delete,
     Tab,
+    ArrowUp,
+    ArrowDown,
 }
 
 /// Keyboard press event passed to `MakoApp::on_key`.

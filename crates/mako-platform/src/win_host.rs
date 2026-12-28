@@ -6,7 +6,9 @@ use mako_core::{Point, Rect, Size};
 use mako_render_cpu::CpuRenderer;
 use mako_ui::{Command, MakoApp, UiSession};
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT, SIZE};
-use windows_sys::Win32::Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION};
+use windows_sys::Win32::Graphics::Gdi::{
+    AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, GetDC, ReleaseDC,
+};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -25,6 +27,7 @@ use crate::win_dib::{
     DibSurface, clamp_to_work_area, clear_window_region, enable_per_monitor_v2,
     read_clipboard_text, settle_memory, write_clipboard_text,
 };
+use crate::win_popup::show_glass_menu;
 use crate::win_proc::wnd_proc;
 
 pub(crate) struct WinHostState<A: MakoApp> {
@@ -109,6 +112,7 @@ impl<A: MakoApp> WinHostState<A> {
         };
 
         let dib = self.dib.as_mut()?;
+        self.renderer.set_quality(self.session.theme().quality);
         self.renderer.render_into_bgra(
             dib.pixels_mut(),
             total_w,
@@ -207,23 +211,23 @@ fn commit_present<A: MakoApp>(cell: &RefCell<WinHostState<A>>) {
         SourceConstantAlpha: 255,
         AlphaFormat: AC_SRC_ALPHA as u8,
     };
-    let info = UPDATELAYEREDWINDOWINFO {
-        cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
-        hdcDst: null_mut(),
-        pptDst: &dst_pt,
-        psize: &size,
-        hdcSrc: p.mem_dc,
-        pptSrc: &src_pt,
-        crKey: 0,
-        pblend: &blend,
-        dwFlags: ULW_ALPHA,
-        prcDirty: if p.full_update { null() } else { &p.dirty_rc },
-    };
-    // SAFETY: No `RefMut` borrow is held; `p.mem_dc` stays alive because no re-entrant handler drops `dib` during present.
-    let ok = unsafe { UpdateLayeredWindowIndirect(p.hwnd, &info) };
-    if ok == 0 && p.full_update {
-        // SAFETY: Retry once after forcing HWND size update and clearing any stale region.
-        unsafe {
+    // SAFETY: No `RefMut` borrow is held; passes screen DC to `UpdateLayeredWindowIndirect` and releases it immediately.
+    unsafe {
+        let screen_dc = GetDC(null_mut());
+        let info = UPDATELAYEREDWINDOWINFO {
+            cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
+            hdcDst: screen_dc,
+            pptDst: &dst_pt,
+            psize: &size,
+            hdcSrc: p.mem_dc,
+            pptSrc: &src_pt,
+            crKey: 0,
+            pblend: &blend,
+            dwFlags: ULW_ALPHA,
+            prcDirty: if p.full_update { null() } else { &p.dirty_rc },
+        };
+        let ok = UpdateLayeredWindowIndirect(p.hwnd, &info);
+        if ok == 0 && p.full_update {
             SetWindowPos(
                 p.hwnd,
                 null_mut(),
@@ -236,10 +240,55 @@ fn commit_present<A: MakoApp>(cell: &RefCell<WinHostState<A>>) {
             clear_window_region(p.hwnd);
             UpdateLayeredWindowIndirect(p.hwnd, &info);
         }
+        if !screen_dc.is_null() {
+            ReleaseDC(null_mut(), screen_dc);
+        }
     }
     cell.borrow_mut()
         .policy
         .mark_frame_presented(Instant::now());
+}
+
+fn maybe_show_popup<A: MakoApp>(cell: &RefCell<WinHostState<A>>) {
+    let popup_req = {
+        let mut s = cell.borrow_mut();
+        s.session.open_popup().map(|(anchor, geom)| {
+            let renderer = std::mem::take(&mut s.renderer);
+            (
+                s.hwnd,
+                s.shadow_margin_dip(),
+                anchor,
+                geom,
+                *s.session.theme(),
+                s.scale,
+                renderer,
+            )
+        })
+    };
+    let Some((owner, owner_shadow, anchor, geom, theme, scale, mut renderer)) = popup_req else {
+        return;
+    };
+    renderer.set_quality(theme.quality);
+    let chosen = show_glass_menu(
+        owner,
+        owner_shadow,
+        anchor,
+        &geom,
+        &theme,
+        scale,
+        &mut renderer,
+    );
+    let mut s = cell.borrow_mut();
+    s.renderer = renderer;
+    match chosen {
+        Some(idx) => {
+            s.session.select_popup_row(idx);
+        }
+        None => {
+            s.session.dismiss_popup();
+        }
+    }
+    s.needs_present = true;
 }
 
 fn drain_commands<A: MakoApp>(cell: &RefCell<WinHostState<A>>) {
@@ -283,13 +332,14 @@ pub(crate) fn run_windows_app<A: MakoApp + 'static>(
 ) -> Result<(), String> {
     enable_per_monitor_v2();
     let class_name: Vec<u16> = "MakoLayeredWindowV2\0".encode_utf16().collect();
-    let session = UiSession::new(
+    let mut session = UiSession::new(
         app,
         config.theme,
         config.mode,
         config.quality,
         config.locale,
     );
+    session.set_external_popup(true);
     let title: Vec<u16> = session
         .title()
         .encode_utf16()
@@ -394,6 +444,9 @@ pub(crate) fn run_windows_app<A: MakoApp + 'static>(
         if quit_received {
             break;
         }
+        drain_commands(cell);
+        commit_present(cell);
+        maybe_show_popup(cell);
         drain_commands(cell);
         commit_present(cell);
         cell.borrow_mut().run_idle_housekeeping();

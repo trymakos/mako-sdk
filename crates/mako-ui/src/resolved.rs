@@ -1,7 +1,10 @@
 use mako_core::{Color, Point, Rect, Size};
+use mako_glass::sdf_continuous_rect;
 use mako_theme::{ButtonRole, SurfaceRole};
 
-use crate::events::{ContextMenu, HitZone, MenuItem, TrafficButton};
+use crate::events::{
+    ContextMenu, FontWeight, HitZone, IconKind, MenuItem, PopupAnchor, TrafficButton,
+};
 use crate::paint::TextAlign;
 
 /// Kind of resolved visual/interactive node produced by `taffy`.
@@ -18,18 +21,26 @@ pub enum ResolvedKind<M> {
     Button {
         id: String,
         label: String,
+        icon: Option<IconKind>,
         role: ButtonRole,
         font_size: f32,
+        font_weight: FontWeight,
         keypad_style: bool,
+        selected: bool,
+        circular: bool,
+        opens_menu: Option<ContextMenu<M>>,
         on_press: M,
     },
     Label {
         id: Option<String>,
         text: String,
         font_size: f32,
+        weight: FontWeight,
         align: TextAlign,
         secondary: bool,
         color_override: Option<Color>,
+        fade_left: f32,
+        quantized_sizes: Option<&'static [f32]>,
     },
     Container {
         id: Option<String>,
@@ -43,7 +54,16 @@ pub struct ResolvedNode<M> {
     pub kind: ResolvedKind<M>,
 }
 
-/// Resolved popup geometry for the canonical `ContextMenu`.
+/// Result of hit-testing an interactive button.
+#[derive(Debug, Clone)]
+pub struct HitButton<M> {
+    pub id: String,
+    pub rect: Rect,
+    pub on_press: M,
+    pub opens_menu: Option<ContextMenu<M>>,
+}
+
+/// Resolved popup geometry for a canonical `ContextMenu` or button popup.
 #[derive(Debug, Clone)]
 pub struct MenuGeometry<M> {
     pub bounds: Rect,
@@ -57,6 +77,8 @@ pub struct ResolvedTree<M> {
     pub preferred_size: Size,
     pub window_radius: f32,
     pub header_rect: Rect,
+    pub sidebar_header_rect: Option<Rect>,
+    pub sidebar_clip_rect: Option<Rect>,
     pub traffic_lights: [Rect; 3],
     pub nodes: Vec<ResolvedNode<M>>,
     pub context_menu: Option<ContextMenu<M>>,
@@ -88,14 +110,16 @@ impl<M: Clone> ResolvedTree<M> {
     /// Classifies `point` into `Transparent`, `Caption` (draggable header), or `Client`.
     pub fn hit_zone(&self, point: Point, menu_open: bool) -> HitZone {
         let body = Rect::new(0.0, 0.0, self.window_size.width, self.window_size.height);
-        if !point_in_rounded_rect(point, body, self.window_radius) {
+        if !point_in_squircle(point, body, self.window_radius) {
             return HitZone::Transparent;
         }
         if menu_open || self.hit_traffic_light(point).is_some() || self.hit_button(point).is_some()
         {
             return HitZone::Client;
         }
-        if self.header_rect.contains(point) {
+        if self.header_rect.contains(point)
+            || self.sidebar_header_rect.is_some_and(|r| r.contains(point))
+        {
             return HitZone::Caption;
         }
         HitZone::Client
@@ -112,13 +136,34 @@ impl<M: Clone> ResolvedTree<M> {
     }
 
     /// Hit-tests the topmost interactive button containing `point`.
-    pub fn hit_button(&self, point: Point) -> Option<(String, M)> {
+    pub fn hit_button_full(&self, point: Point) -> Option<HitButton<M>> {
         self.nodes.iter().rev().find_map(|node| match &node.kind {
-            ResolvedKind::Button { id, on_press, .. } if node.rect.contains(point) => {
-                Some((id.clone(), on_press.clone()))
+            ResolvedKind::Button {
+                id,
+                circular,
+                opens_menu,
+                on_press,
+                ..
+            } => {
+                let inside = if *circular {
+                    point_in_circle(point, node.rect)
+                } else {
+                    node.rect.contains(point)
+                };
+                inside.then(|| HitButton {
+                    id: id.clone(),
+                    rect: node.rect,
+                    on_press: on_press.clone(),
+                    opens_menu: opens_menu.clone(),
+                })
             }
             _ => None,
         })
+    }
+
+    /// Hit-tests the topmost interactive button and returns `(id, on_press)`.
+    pub fn hit_button(&self, point: Point) -> Option<(String, M)> {
+        self.hit_button_full(point).map(|b| (b.id, b.on_press))
     }
 
     /// Returns every button that falls outside the current window bounds (for headless assertions).
@@ -140,68 +185,104 @@ impl<M: Clone> ResolvedTree<M> {
             .collect()
     }
 
-    /// Computes clamped popup geometry for the canonical `ContextMenu` anchored at `anchor`.
+    /// Computes in-window clamped geometry for the window's canonical `ContextMenu`.
     pub fn resolve_menu(&self, anchor: Point) -> Option<MenuGeometry<M>> {
         let menu = self.context_menu.as_ref()?;
-        if menu.items.is_empty() {
-            return None;
-        }
-        let pad = 6.0;
-        let row_h = 28.0;
-        let sep_h = 9.0;
-        let width = 216.0_f32.min((self.window_size.width - 12.0).max(120.0));
-        let inner_h: f32 = menu
-            .items
-            .iter()
-            .map(|item| match item {
-                MenuItem::Action { .. } => row_h,
-                MenuItem::Separator => sep_h,
-            })
-            .sum();
-        let height = inner_h + pad * 2.0;
-        let x = anchor
-            .x
-            .min((self.window_size.width - width - 6.0).max(6.0))
-            .max(6.0);
-        let y = anchor
-            .y
-            .min((self.window_size.height - height - 6.0).max(6.0))
-            .max(6.0);
-
-        let mut rows = Vec::with_capacity(menu.items.len());
-        let mut cursor_y = y + pad;
-        for item in &menu.items {
-            let h = match item {
-                MenuItem::Action { .. } => row_h,
-                MenuItem::Separator => sep_h,
-            };
-            rows.push((
-                Rect::new(x + pad, cursor_y, width - pad * 2.0, h),
-                item.clone(),
-            ));
-            cursor_y += h;
-        }
-
-        Some(MenuGeometry {
-            bounds: Rect::new(x, y, width, height),
-            rows,
-        })
+        resolve_popup(menu, PopupAnchor::Cursor(anchor), self.window_size, true)
     }
 }
 
-fn point_in_rounded_rect(p: Point, r: Rect, radius: f32) -> bool {
+/// Computes popup geometry for any `ContextMenu`.
+///
+/// When `clamp_to_window` is `false` (used by floating OS popup windows), the menu keeps its full
+/// natural width (`224 DIP`) and places itself cleanly at `anchor` without clipping to a narrow
+/// parent window.
+pub fn resolve_popup<M: Clone>(
+    menu: &ContextMenu<M>,
+    anchor: PopupAnchor,
+    window_size: Size,
+    clamp_to_window: bool,
+) -> Option<MenuGeometry<M>> {
+    if menu.items.is_empty() {
+        return None;
+    }
+    let pad = 6.0;
+    let row_h = 26.0;
+    let sep_h = 9.0;
+    let natural_w = 220.0_f32;
+    let width = if clamp_to_window {
+        natural_w.min((window_size.width - 12.0).max(120.0))
+    } else {
+        natural_w
+    };
+    let inner_h: f32 = menu
+        .items
+        .iter()
+        .map(|item| match item {
+            MenuItem::Action { .. } => row_h,
+            MenuItem::Separator => sep_h,
+        })
+        .sum();
+    let height = inner_h + pad * 2.0;
+
+    let (raw_x, raw_y) = match anchor {
+        PopupAnchor::Cursor(p) => (p.x, p.y),
+        PopupAnchor::BelowRect(r) => (r.right() - width, r.bottom() + 6.0),
+    };
+
+    let (x, y) = if clamp_to_window {
+        (
+            raw_x
+                .min((window_size.width - width - 6.0).max(6.0))
+                .max(6.0),
+            raw_y
+                .min((window_size.height - height - 6.0).max(6.0))
+                .max(6.0),
+        )
+    } else {
+        (raw_x, raw_y)
+    };
+
+    let mut rows = Vec::with_capacity(menu.items.len());
+    let mut cursor_y = y + pad;
+    for item in &menu.items {
+        let h = match item {
+            MenuItem::Action { .. } => row_h,
+            MenuItem::Separator => sep_h,
+        };
+        rows.push((
+            Rect::new(x + pad, cursor_y, width - pad * 2.0, h),
+            item.clone(),
+        ));
+        cursor_y += h;
+    }
+
+    Some(MenuGeometry {
+        bounds: Rect::new(x, y, width, height),
+        rows,
+    })
+}
+
+fn point_in_squircle(p: Point, r: Rect, radius: f32) -> bool {
     if !r.contains(p) {
         return false;
     }
-    let rad = radius.min(r.width * 0.5).min(r.height * 0.5).max(0.0);
+    let half_w = r.width * 0.5;
+    let half_h = r.height * 0.5;
+    let rad = radius.min(half_w).min(half_h).max(0.0);
     if rad <= 0.01 {
         return true;
     }
+    let cx = r.x + half_w;
+    let cy = r.y + half_h;
+    sdf_continuous_rect(p.x - cx, p.y - cy, half_w, half_h, rad) <= 0.0
+}
+
+fn point_in_circle(p: Point, r: Rect) -> bool {
+    let rad = r.width.min(r.height) * 0.5;
     let cx = r.x + r.width * 0.5;
     let cy = r.y + r.height * 0.5;
-    let hx = r.width * 0.5 - rad;
-    let hy = r.height * 0.5 - rad;
-    let dx = ((p.x - cx).abs() - hx).max(0.0);
-    let dy = ((p.y - cy).abs() - hy).max(0.0);
+    let dx = p.x - cx;
+    let dy = p.y - cy;
     dx * dx + dy * dy <= rad * rad
 }

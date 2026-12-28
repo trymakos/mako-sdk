@@ -6,6 +6,7 @@ mod golden_gate;
 mod macos_10;
 
 use mako_core::{Color, ColorMode, Edges, QualityTier, ThemeId};
+use mako_glass::{GlassProfile, ToolbarGlassTokens};
 
 /// Semantic button role declared by apps; painted according to the active era.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -15,79 +16,62 @@ pub enum ButtonRole {
     /// Secondary neutral action (e.g., digits, regular actions).
     #[default]
     Secondary,
-    /// Subtle utility action (e.g., `AC`, `±`, `%`).
+    /// Subtle utility action (e.g., `⌫`, `AC`, `%`).
     Subtle,
     /// Scientific / extended keypad function action.
     Scientific,
-    /// Compact chrome/toolbar trigger.
+    /// Compact Liquid Glass chrome/header trigger.
     Toolbar,
 }
 
 /// Semantic surface role for panels and containers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum SurfaceRole {
-    /// Window canvas backdrop.
     #[default]
     Window,
-    /// Translucent/frosted glass surface (degrades automatically with `QualityTier`).
     Glass,
-    /// Recessed inset display or well (omits box when `!theme.chrome.show_display_box`).
     Inset,
-    /// Floating popup / context menu surface.
     Popup,
 }
 
 /// Material rendering style resolved for the current era and `QualityTier`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MaterialStyle {
-    /// Multi-stop gloss / Aqua bevel gradient (classic macOS 10).
     AquaBevel,
-    /// Translucent Liquid Glass fill with crisp specular rim (Golden Gate).
     LiquidGlass,
-    /// Lightweight flat/frosted fill (Lite tier or simplified surfaces).
     FlatFrosted,
 }
 
 /// Structural layout policy controlling how `WindowScaffold` arranges its slots.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChromeLayout {
-    /// Window uses custom borderless squircle chrome with integrated shadow.
     pub borderless: bool,
-    /// Outer corner radius of the window body in DIPs (`26.0` Golden Gate, `10.0` macOS 10).
     pub window_radius: f32,
-    /// Transparent shadow margin around the window body in DIPs (`20.0`).
     pub shadow_margin: f32,
-    /// Renders a dedicated classic title strip above toolbar/content (macOS 10).
     pub separate_titlebar: bool,
-    /// Header/titlebar height in DIPs (`38.0` integrated Golden Gate, `28.0` classic macOS 10).
     pub titlebar_height: f32,
-    /// Whether `SurfaceRole::Inset` draws a recessed box (false in Golden Gate, true in macOS 10).
+    pub header_btn_size: f32,
+    /// Golden Gate places the floating sidebar full-height (`y = 8..H-8`) and relocates traffic lights into it.
+    pub sidebar_full_height: bool,
     pub show_display_box: bool,
-    /// Outer margin around the sidebar (floating island in Golden Gate vs. `0.0` in macOS 10).
     pub sidebar_outer_margin: Edges,
-    /// Concentric corner radius applied to the sidebar container (`18.0` Golden Gate, `0.0` macOS 10).
     pub sidebar_radius: f32,
-    /// Outer padding around main window content.
     pub content_padding: Edges,
-    /// Default spacing between sibling controls.
     pub control_gap: f32,
 }
 
 /// Optional era-specific visual hints for apps that want subtle era fidelity.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StyleHints {
-    /// Preferred corner radius for calculator/keypad buttons (`23.0` circular in Golden Gate).
     pub keypad_button_radius: f32,
-    /// Preferred corner radius for standard buttons.
     pub button_radius: f32,
-    /// Corner radius for floating menus and popovers.
     pub menu_radius: f32,
-    /// Corner radius for inset display panels.
     pub inset_radius: f32,
-    /// Whether controls draw a classic top-to-bottom glossy gradient.
     pub glossy_gradient: bool,
-    /// Border stroke width for buttons and panels.
     pub border_width: f32,
+    /// Dark Golden Gate draws zero borders on keypad keys; Light draws a subtle rim on digits only.
+    pub keypad_digit_border: bool,
+    pub keypad_all_borders: bool,
 }
 
 /// Color palette resolved for an era + `ColorMode` + `QualityTier`.
@@ -109,6 +93,9 @@ pub struct Palette {
     pub accent: Color,
     pub accent_hover: Color,
     pub accent_pressed: Color,
+    pub accent_unfocused: Color,
+    pub op_selected_bg: Color,
+    pub op_selected_fg: Color,
     pub secondary_bg: Color,
     pub secondary_hover: Color,
     pub secondary_pressed: Color,
@@ -123,6 +110,7 @@ pub struct Palette {
     pub toolbar_pressed: Color,
     pub menu_hover_bg: Color,
     pub menu_hover_text: Color,
+    pub destructive: Color,
     pub traffic_close: Color,
     pub traffic_minimize: Color,
     pub traffic_zoom: Color,
@@ -136,13 +124,14 @@ pub struct ThemeSpec {
     pub mode: ColorMode,
     pub quality: QualityTier,
     pub material: MaterialStyle,
+    pub glass: GlassProfile,
+    pub toolbar_glass: ToolbarGlassTokens,
     pub chrome: ChromeLayout,
     pub hints: StyleHints,
     pub palette: Palette,
 }
 
 impl ThemeSpec {
-    /// Builds the canonical `ThemeSpec` for the requested era, color mode, and quality tier.
     pub fn resolve(id: ThemeId, mode: ColorMode, quality: QualityTier) -> Self {
         match id {
             ThemeId::GoldenGate => golden_gate::build(mode, quality),
@@ -150,19 +139,30 @@ impl ThemeSpec {
         }
     }
 
-    /// Returns `(top_color, bottom_color, text_color)` for a button in its interaction state.
-    pub fn button_colors(
+    /// Returns `(top_color, bottom_color, text_color, draw_border)` for a button state.
+    pub fn button_appearance(
         &self,
         role: ButtonRole,
         hovered: bool,
         pressed: bool,
-    ) -> (Color, Color, Color) {
+        selected: bool,
+        active_window: bool,
+        keypad_style: bool,
+    ) -> (Color, Color, Color, bool) {
         let p = &self.palette;
         let (base, text) = match role {
-            ButtonRole::Primary => (
-                pick(p.accent, p.accent_hover, p.accent_pressed, hovered, pressed),
-                p.text_on_accent,
-            ),
+            ButtonRole::Primary => {
+                if selected {
+                    (p.op_selected_bg, p.op_selected_fg)
+                } else if !active_window {
+                    (p.accent_unfocused, p.text_on_accent)
+                } else {
+                    (
+                        pick(p.accent, p.accent_hover, p.accent_pressed, hovered, pressed),
+                        p.text_on_accent,
+                    )
+                }
+            }
             ButtonRole::Secondary => (
                 pick(
                     p.secondary_bg,
@@ -199,12 +199,19 @@ impl ThemeSpec {
             ),
         };
 
+        let draw_border = if keypad_style {
+            self.hints.keypad_all_borders
+                || (self.hints.keypad_digit_border && role == ButtonRole::Secondary)
+        } else {
+            role != ButtonRole::Primary
+        };
+
         if self.hints.glossy_gradient {
             let top = base.mix(Color::WHITE, if pressed { 0.04 } else { 0.24 });
             let bottom = base.mix(Color::BLACK, if pressed { 0.16 } else { 0.10 });
-            (top, bottom, text)
+            (top, bottom, text, draw_border)
         } else {
-            (base, base, text)
+            (base, base, text, draw_border)
         }
     }
 }
@@ -235,7 +242,9 @@ mod tests {
         let m10 = ThemeSpec::resolve(ThemeId::MacOs10, ColorMode::Light, QualityTier::High);
 
         assert!(!gg.chrome.separate_titlebar);
+        assert!(gg.chrome.sidebar_full_height);
         assert!(m10.chrome.separate_titlebar);
+        assert!(!m10.chrome.sidebar_full_height);
         assert!(gg.chrome.sidebar_outer_margin.left > 0.0);
         assert_eq!(m10.chrome.sidebar_outer_margin.left, 0.0);
         assert!(gg.hints.keypad_button_radius > m10.hints.keypad_button_radius);
@@ -252,7 +261,7 @@ mod tests {
     }
 
     #[test]
-    fn golden_gate_dark_matches_canonical_mako_tokens() {
+    fn golden_gate_dark_has_zero_borders_on_keypad_buttons() {
         let gg = ThemeSpec::resolve(ThemeId::GoldenGate, ColorMode::Dark, QualityTier::High);
         assert_eq!(gg.palette.window_bg, Color::rgb(0x1C, 0x1C, 0x1E));
         assert_eq!(gg.palette.accent, Color::rgb(0xFF, 0x9F, 0x0A));
@@ -261,7 +270,14 @@ mod tests {
         assert_eq!(gg.chrome.sidebar_radius, 18.0);
         assert!(!gg.chrome.show_display_box);
         assert_eq!(gg.hints.keypad_button_radius, 23.0);
-        let _sci = ButtonRole::Scientific;
+        assert!(
+            !gg.button_appearance(ButtonRole::Secondary, false, false, false, true, true)
+                .3
+        );
+        assert!(
+            !gg.button_appearance(ButtonRole::Primary, false, false, false, true, true)
+                .3
+        );
     }
 
     #[test]
@@ -272,5 +288,9 @@ mod tests {
         assert_eq!(m10.chrome.sidebar_outer_margin, Edges::ZERO);
         assert!(m10.chrome.window_radius < 14.0);
         assert!(m10.hints.glossy_gradient);
+        assert!(
+            m10.button_appearance(ButtonRole::Secondary, false, false, false, true, true)
+                .3
+        );
     }
 }

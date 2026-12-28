@@ -7,5 +7,6 @@ publish.workspace = true
 
 [dependencies]
 mako-core.workspace = true
+mako-glass.workspace = true
 mako-theme.workspace = true
 taffy.workspace = true

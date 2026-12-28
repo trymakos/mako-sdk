@@ -1,11 +1,14 @@
 use mako_core::{ColorMode, Locale, Point, QualityTier, Rect, Size, ThemeId};
 use mako_theme::ThemeSpec;
 
-use crate::events::{Command, HitZone, Key, KeyEvent, MenuItem, TrafficButton};
+use crate::events::{
+    Command, ContextMenu, HitZone, Key, KeyEvent, MenuItem, PopupAnchor, TrafficButton,
+};
 use crate::layout::resolve_tree;
 use crate::paint::{PaintList, compute_dirty_rects};
 use crate::paint_build::{InteractionState, build_paint_list};
-use crate::resolved::{MenuGeometry, ResolvedTree};
+use crate::popup_paint::build_popup_paint_list;
+use crate::resolved::{MenuGeometry, ResolvedTree, resolve_popup};
 use crate::{MakoApp, ViewContext};
 
 /// Output produced when rendering a frame through `UiSession`.
@@ -17,6 +20,11 @@ pub struct FrameOutput {
     pub resize_window_to: Option<Size>,
 }
 
+struct ActivePopup<M> {
+    anchor: PopupAnchor,
+    menu: ContextMenu<M>,
+}
+
 /// Platform-agnostic UI runtime shared by `mako-platform` and `mako-test`.
 pub struct UiSession<A: MakoApp> {
     app: A,
@@ -25,11 +33,12 @@ pub struct UiSession<A: MakoApp> {
     window_size: Size,
     user_resized: bool,
     active_window: bool,
+    external_popup: bool,
     hovered_button: Option<String>,
     pressed_button: Option<String>,
     hovered_traffic: Option<TrafficButton>,
     pressed_traffic: Option<TrafficButton>,
-    menu_anchor: Option<Point>,
+    active_popup: Option<ActivePopup<A::Message>>,
     hovered_menu_row: Option<usize>,
     last_tree: Option<ResolvedTree<A::Message>>,
     last_paint: Option<PaintList>,
@@ -52,11 +61,12 @@ impl<A: MakoApp> UiSession<A> {
             window_size: Size::ZERO,
             user_resized: false,
             active_window: true,
+            external_popup: false,
             hovered_button: None,
             pressed_button: None,
             hovered_traffic: None,
             pressed_traffic: None,
-            menu_anchor: None,
+            active_popup: None,
             hovered_menu_row: None,
             last_tree: None,
             last_paint: None,
@@ -87,11 +97,16 @@ impl<A: MakoApp> UiSession<A> {
         self.relayout();
     }
 
+    /// Tells `UiSession` that the platform host renders open popups in a separate floating window.
+    pub fn set_external_popup(&mut self, enabled: bool) {
+        self.external_popup = enabled;
+    }
+
     pub fn set_active(&mut self, active: bool) -> bool {
         let mut changed = self.active_window != active;
         self.active_window = active;
         if !active {
-            if self.menu_anchor.take().is_some() {
+            if !self.external_popup && self.active_popup.take().is_some() {
                 self.hovered_menu_row = None;
                 changed = true;
             }
@@ -129,12 +144,59 @@ impl<A: MakoApp> UiSession<A> {
 
     pub fn hit_zone(&self, point: Point) -> HitZone {
         self.resolved_tree()
-            .hit_zone(point, self.menu_anchor.is_some())
+            .hit_zone(point, self.active_popup.is_some())
     }
 
+    /// Returns the currently open popup geometry (clamped to window when in-window, unclamped when external).
     pub fn open_menu(&self) -> Option<MenuGeometry<A::Message>> {
-        let anchor = self.menu_anchor?;
-        self.resolved_tree().resolve_menu(anchor)
+        let popup = self.active_popup.as_ref()?;
+        resolve_popup(
+            &popup.menu,
+            popup.anchor,
+            self.window_size,
+            !self.external_popup,
+        )
+    }
+
+    /// Returns the open popup's anchor and natural unclamped geometry for floating OS popup hosts.
+    pub fn open_popup(&self) -> Option<(PopupAnchor, MenuGeometry<A::Message>)> {
+        let popup = self.active_popup.as_ref()?;
+        let geom = resolve_popup(&popup.menu, popup.anchor, self.window_size, false)?;
+        Some((popup.anchor, geom))
+    }
+
+    /// Builds a standalone `PaintList` for rendering an external floating popup window.
+    pub fn popup_paint_list(
+        &self,
+        geom: &MenuGeometry<A::Message>,
+        hovered_row: Option<usize>,
+    ) -> PaintList {
+        build_popup_paint_list(geom, &self.theme, hovered_row)
+    }
+
+    /// Selects a row by index on the open popup, dispatches its message, and dismisses the popup.
+    pub fn select_popup_row(&mut self, index: usize) -> bool {
+        let Some(popup) = self.active_popup.take() else {
+            return false;
+        };
+        self.hovered_menu_row = None;
+        if let Some(MenuItem::Action {
+            enabled: true,
+            on_select,
+            ..
+        }) = popup.menu.items.into_iter().nth(index)
+        {
+            self.dispatch(on_select);
+            return true;
+        }
+        true
+    }
+
+    /// Dismisses any open popup without invoking an action.
+    pub fn dismiss_popup(&mut self) -> bool {
+        let had = self.active_popup.take().is_some();
+        self.hovered_menu_row = None;
+        had
     }
 
     pub fn take_commands(&mut self) -> Vec<Command> {
@@ -201,7 +263,9 @@ impl<A: MakoApp> UiSession<A> {
     }
 
     pub fn handle_pointer_move(&mut self, point: Point) -> bool {
-        if let Some(menu) = self.open_menu() {
+        if !self.external_popup
+            && let Some(menu) = self.open_menu()
+        {
             let new_row = menu.rows.iter().position(|(r, item)| {
                 matches!(item, MenuItem::Action { enabled: true, .. }) && r.contains(point)
             });
@@ -222,23 +286,15 @@ impl<A: MakoApp> UiSession<A> {
     }
 
     pub fn handle_left_down(&mut self, point: Point) -> bool {
-        if let Some(menu) = self.open_menu() {
-            if let Some((
-                _,
-                MenuItem::Action {
-                    enabled: true,
-                    on_select,
-                    ..
-                },
-            )) = menu.rows.into_iter().find(|(r, _)| r.contains(point))
-            {
-                self.menu_anchor = None;
-                self.hovered_menu_row = None;
-                self.dispatch(on_select);
-                return true;
+        if !self.external_popup
+            && let Some(menu) = self.open_menu()
+        {
+            if let Some((idx, _)) = menu.rows.iter().enumerate().find(|(_, (r, item))| {
+                matches!(item, MenuItem::Action { enabled: true, .. }) && r.contains(point)
+            }) {
+                return self.select_popup_row(idx);
             }
-            self.menu_anchor = None;
-            self.hovered_menu_row = None;
+            self.dismiss_popup();
             return true;
         }
         if let Some(traffic) = self.resolved_tree().hit_traffic_light(point) {
@@ -267,33 +323,56 @@ impl<A: MakoApp> UiSession<A> {
         let Some(pressed) = self.pressed_button.take() else {
             return false;
         };
-        if let Some((hit_id, msg)) = self.resolved_tree().hit_button(point)
-            && hit_id == pressed
+        if let Some(hit) = self.resolved_tree().hit_button_full(point)
+            && hit.id == pressed
         {
-            self.dispatch(msg);
+            if let Some(menu) = hit.opens_menu {
+                self.active_popup = Some(ActivePopup {
+                    anchor: PopupAnchor::BelowRect(hit.rect),
+                    menu,
+                });
+                self.hovered_menu_row = None;
+            } else {
+                self.dispatch(hit.on_press);
+            }
         }
         true
     }
 
     pub fn handle_right_click(&mut self, point: Point) -> bool {
-        if self.resolved_tree().context_menu.is_none() {
+        let Some(menu) = self.resolved_tree().context_menu.clone() else {
+            return false;
+        };
+        if menu.items.is_empty() {
             return false;
         }
         self.pressed_button = None;
         self.pressed_traffic = None;
-        self.menu_anchor = Some(point);
+        self.active_popup = Some(ActivePopup {
+            anchor: PopupAnchor::Cursor(point),
+            menu,
+        });
         self.hovered_menu_row = None;
         true
     }
 
     pub fn handle_key(&mut self, event: KeyEvent) -> bool {
-        if self.menu_anchor.is_some() && event.key == Key::Escape {
-            self.menu_anchor = None;
-            self.hovered_menu_row = None;
-            return true;
+        if self.active_popup.is_some() {
+            match event.key {
+                Key::Escape => return self.dismiss_popup(),
+                Key::ArrowDown => return self.step_popup_focus(1),
+                Key::ArrowUp => return self.step_popup_focus(-1),
+                Key::Enter => {
+                    if let Some(idx) = self.hovered_menu_row {
+                        return self.select_popup_row(idx);
+                    }
+                    return self.dismiss_popup();
+                }
+                _ => {}
+            }
         }
         if let Some(msg) = self.app.on_key(event) {
-            self.menu_anchor = None;
+            self.dismiss_popup();
             self.dispatch(msg);
             return true;
         }
@@ -311,6 +390,11 @@ impl<A: MakoApp> UiSession<A> {
     /// Builds the current frame's `PaintList`, localized dirty rects, and any needed window resize.
     pub fn render_frame(&mut self) -> FrameOutput {
         let prev_size = self.last_paint.as_ref().map(|p| p.size);
+        let inline_popup = if self.external_popup {
+            None
+        } else {
+            self.open_menu()
+        };
         let tree = self.resolved_tree();
         let state = InteractionState {
             active_window: self.active_window,
@@ -318,7 +402,7 @@ impl<A: MakoApp> UiSession<A> {
             pressed_button: self.pressed_button.as_deref(),
             hovered_traffic: self.hovered_traffic,
             pressed_traffic: self.pressed_traffic,
-            menu_anchor: self.menu_anchor,
+            inline_popup,
             hovered_menu_row: self.hovered_menu_row,
         };
         let paint_list = build_paint_list(tree, &self.theme, &state);
@@ -341,6 +425,43 @@ impl<A: MakoApp> UiSession<A> {
             shadow_dirty,
             resize_window_to,
         }
+    }
+
+    fn step_popup_focus(&mut self, delta: isize) -> bool {
+        let Some(popup) = &self.active_popup else {
+            return false;
+        };
+        let enabled_indices: Vec<usize> = popup
+            .menu
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(i, item)| {
+                matches!(item, MenuItem::Action { enabled: true, .. }).then_some(i)
+            })
+            .collect();
+        if enabled_indices.is_empty() {
+            return false;
+        }
+        let next = match self
+            .hovered_menu_row
+            .and_then(|cur| enabled_indices.iter().position(|&i| i == cur))
+        {
+            None => {
+                if delta > 0 {
+                    enabled_indices[0]
+                } else {
+                    *enabled_indices.last().unwrap()
+                }
+            }
+            Some(pos) => {
+                let len = enabled_indices.len() as isize;
+                let idx = (pos as isize + delta).rem_euclid(len) as usize;
+                enabled_indices[idx]
+            }
+        };
+        self.hovered_menu_row = Some(next);
+        true
     }
 
     fn relayout(&mut self) {

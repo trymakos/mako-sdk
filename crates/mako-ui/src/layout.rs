@@ -8,20 +8,24 @@ use taffy::prelude::{
     TaffyTree, length,
 };
 
-use crate::element::{Align, Element, Justify, LayoutStyle, StackDir, WindowScaffold};
+use crate::element::{Align, Element, Justify, LayoutStyle, StackDir};
 use crate::events::ContextMenu;
 use crate::resolved::{ResolvedKind, ResolvedNode, ResolvedTree};
 
 const TRAFFIC_DIAMETER: f32 = 12.0;
 const TRAFFIC_STEP: f32 = 20.0;
-const TRAFFIC_LEFT_PAD: f32 = 14.0;
-const TRAFFIC_RESERVE_W: f32 = 72.0;
+const GG_TRAFFIC_LEFT: f32 = 12.0;
+const GG_TRAFFIC_TOP: f32 = 16.0;
+const GG_SIDEBAR_TRAFFIC_INSET: f32 = 12.0;
 
-struct TreeBuilder<M> {
-    taffy: TaffyTree<()>,
-    entries: Vec<(NodeId, ResolvedKind<M>)>,
-    context_menu: Option<ContextMenu<M>>,
-    header_node: Option<NodeId>,
+pub(crate) struct TreeBuilder<M> {
+    pub(crate) taffy: TaffyTree<()>,
+    pub(crate) entries: Vec<(NodeId, ResolvedKind<M>)>,
+    pub(crate) context_menu: Option<ContextMenu<M>>,
+    pub(crate) header_node: Option<NodeId>,
+    pub(crate) sidebar_header_node: Option<NodeId>,
+    pub(crate) sidebar_frame_node: Option<NodeId>,
+    pub(crate) sidebar_relocated_lights: bool,
 }
 
 impl<M: Clone> TreeBuilder<M> {
@@ -31,10 +35,13 @@ impl<M: Clone> TreeBuilder<M> {
             entries: Vec::new(),
             context_menu: None,
             header_node: None,
+            sidebar_header_node: None,
+            sidebar_frame_node: None,
+            sidebar_relocated_lights: false,
         }
     }
 
-    fn build_element(&mut self, el: &Element<M>, theme: &ThemeSpec) -> NodeId {
+    pub(crate) fn build_element(&mut self, el: &Element<M>, theme: &ThemeSpec) -> NodeId {
         match el {
             Element::WindowScaffold(scaffold) => self.build_scaffold(scaffold, theme),
             Element::Stack(stack) => {
@@ -107,9 +114,14 @@ impl<M: Clone> TreeBuilder<M> {
                     ResolvedKind::Button {
                         id: btn.id.clone(),
                         label: btn.label.clone(),
+                        icon: btn.icon,
                         role: btn.role,
                         font_size: btn.font_size,
+                        font_weight: btn.font_weight,
                         keypad_style: btn.keypad_style,
+                        selected: btn.selected,
+                        circular: btn.circular,
+                        opens_menu: btn.opens_menu.clone(),
                         on_press: btn.on_press.clone(),
                     },
                 ));
@@ -127,9 +139,12 @@ impl<M: Clone> TreeBuilder<M> {
                         id: lbl.id.clone(),
                         text: lbl.text.clone(),
                         font_size: lbl.font_size,
+                        weight: lbl.weight,
                         align: lbl.align,
                         secondary: lbl.secondary,
                         color_override: lbl.color_override,
+                        fade_left: lbl.fade_left,
+                        quantized_sizes: lbl.quantized_sizes,
                     },
                 ));
                 id
@@ -156,155 +171,6 @@ impl<M: Clone> TreeBuilder<M> {
             }
         }
     }
-
-    fn build_scaffold(&mut self, scaffold: &WindowScaffold<M>, theme: &ThemeSpec) -> NodeId {
-        self.context_menu = scaffold.context_menu.clone();
-        let chrome = theme.chrome;
-
-        let mut root_children = Vec::new();
-        if chrome.separate_titlebar {
-            let tb_style = Style {
-                size: TaffySize {
-                    width: Dimension::auto(),
-                    height: length(chrome.titlebar_height),
-                },
-                flex_shrink: 0.0,
-                ..Style::default()
-            };
-            let tb_id = self.taffy.new_leaf(tb_style).expect("taffy titlebar");
-            self.entries.push((
-                tb_id,
-                ResolvedKind::Titlebar {
-                    title: scaffold.title.clone(),
-                },
-            ));
-            self.header_node = Some(tb_id);
-            root_children.push(tb_id);
-        } else {
-            // Golden Gate integrated header: reserves top-left for traffic lights, right for toolbar.
-            let mut hdr_children = Vec::new();
-            let traffic_spacer = self
-                .taffy
-                .new_leaf(Style {
-                    size: TaffySize {
-                        width: length(TRAFFIC_RESERVE_W),
-                        height: length(chrome.titlebar_height),
-                    },
-                    flex_shrink: 0.0,
-                    ..Style::default()
-                })
-                .expect("traffic spacer");
-            hdr_children.push(traffic_spacer);
-            if let Some(toolbar) = &scaffold.toolbar {
-                let tb_wrap = self.build_element(toolbar, theme);
-                let wrapper = self
-                    .taffy
-                    .new_with_children(
-                        Style {
-                            display: Display::Flex,
-                            flex_direction: FlexDirection::Row,
-                            flex_grow: 1.0,
-                            align_items: AlignItems::CENTER,
-                            justify_content: JustifyContent::FLEX_END,
-                            ..Style::default()
-                        },
-                        &[tb_wrap],
-                    )
-                    .expect("toolbar wrapper");
-                hdr_children.push(wrapper);
-            }
-            let hdr_style = Style {
-                display: Display::Flex,
-                flex_direction: FlexDirection::Row,
-                align_items: AlignItems::CENTER,
-                size: TaffySize {
-                    width: Dimension::auto(),
-                    height: length(chrome.titlebar_height),
-                },
-                padding: to_taffy_rect(Edges::new(6.0, 10.0, 0.0, 0.0)),
-                flex_shrink: 0.0,
-                ..Style::default()
-            };
-            let hdr_id = self
-                .taffy
-                .new_with_children(hdr_style, &hdr_children)
-                .expect("integrated header");
-            self.header_node = Some(hdr_id);
-            root_children.push(hdr_id);
-        }
-
-        let mut body_children = Vec::new();
-        if let Some(sidebar) = &scaffold.sidebar {
-            let sb_child = self.build_element(sidebar, theme);
-            let sb_style = Style {
-                display: Display::Flex,
-                flex_direction: FlexDirection::Column,
-                size: TaffySize {
-                    width: length(scaffold.sidebar_width),
-                    height: Dimension::auto(),
-                },
-                flex_shrink: 0.0,
-                margin: to_taffy_margin(chrome.sidebar_outer_margin),
-                padding: to_taffy_rect(Edges::all(10.0)),
-                ..Style::default()
-            };
-            let sb_id = self
-                .taffy
-                .new_with_children(sb_style, &[sb_child])
-                .expect("taffy sidebar");
-            self.entries.push((sb_id, ResolvedKind::SidebarFrame));
-            body_children.push(sb_id);
-        }
-
-        let mut main_children = Vec::new();
-        if chrome.separate_titlebar
-            && let Some(toolbar) = &scaffold.toolbar
-        {
-            main_children.push(self.build_element(toolbar, theme));
-        }
-        main_children.push(self.build_element(&scaffold.content, theme));
-
-        let main_style = Style {
-            display: Display::Flex,
-            flex_direction: FlexDirection::Column,
-            flex_grow: 1.0,
-            padding: to_taffy_rect(chrome.content_padding),
-            gap: TaffySize {
-                width: length(chrome.control_gap),
-                height: length(chrome.control_gap),
-            },
-            ..Style::default()
-        };
-        let main_id = self
-            .taffy
-            .new_with_children(main_style, &main_children)
-            .expect("taffy main");
-        body_children.push(main_id);
-
-        let body_style = Style {
-            display: Display::Flex,
-            flex_direction: FlexDirection::Row,
-            flex_grow: 1.0,
-            ..Style::default()
-        };
-        let body_id = self
-            .taffy
-            .new_with_children(body_style, &body_children)
-            .expect("taffy body");
-        root_children.push(body_id);
-
-        let root_style = Style {
-            display: Display::Flex,
-            flex_direction: FlexDirection::Column,
-            ..Style::default()
-        };
-        let root_id = self
-            .taffy
-            .new_with_children(root_style, &root_children)
-            .expect("taffy root");
-        self.entries.push((root_id, ResolvedKind::WindowBackdrop));
-        root_id
-    }
 }
 
 /// Solves layout using `taffy` and derives both the natural preferred size and final bounds.
@@ -326,12 +192,8 @@ pub fn resolve_tree<M: Clone>(
             },
         )
         .expect("compute preferred layout");
-    let pref_layout = builder.taffy.layout(root_id).expect("root layout");
-    let preferred_size = Size::new(
-        pref_layout.size.width.ceil(),
-        pref_layout.size.height.ceil(),
-    );
-
+    let pref = builder.taffy.layout(root_id).expect("root layout");
+    let preferred_size = Size::new(pref.size.width.ceil(), pref.size.height.ceil());
     let final_size = match requested_size {
         Some(req) => Size::new(
             req.width.max(preferred_size.width),
@@ -358,24 +220,38 @@ pub fn resolve_tree<M: Clone>(
         .header_node
         .and_then(|id| offsets.get(&id).copied())
         .unwrap_or_else(|| Rect::new(0.0, 0.0, final_size.width, theme.chrome.titlebar_height));
-    let cy = header_rect.y
-        + (header_rect.height - TRAFFIC_DIAMETER) * 0.5
-        + if theme.chrome.separate_titlebar {
-            0.0
-        } else {
-            3.0
-        };
+    let sidebar_header_rect = builder
+        .sidebar_header_node
+        .and_then(|id| offsets.get(&id).copied());
+    let sidebar_clip_rect = builder
+        .sidebar_frame_node
+        .and_then(|id| offsets.get(&id).copied());
+
+    let (tl_x, tl_y) = if builder.sidebar_relocated_lights {
+        let inset = theme.chrome.sidebar_outer_margin;
+        (
+            inset.left + GG_SIDEBAR_TRAFFIC_INSET,
+            inset.top + GG_SIDEBAR_TRAFFIC_INSET,
+        )
+    } else if theme.chrome.separate_titlebar {
+        (
+            GG_TRAFFIC_LEFT,
+            header_rect.y + (header_rect.height - TRAFFIC_DIAMETER) * 0.5,
+        )
+    } else {
+        (GG_TRAFFIC_LEFT, GG_TRAFFIC_TOP)
+    };
     let traffic_lights = [
-        Rect::new(TRAFFIC_LEFT_PAD, cy, TRAFFIC_DIAMETER, TRAFFIC_DIAMETER),
+        Rect::new(tl_x, tl_y, TRAFFIC_DIAMETER, TRAFFIC_DIAMETER),
         Rect::new(
-            TRAFFIC_LEFT_PAD + TRAFFIC_STEP,
-            cy,
+            tl_x + TRAFFIC_STEP,
+            tl_y,
             TRAFFIC_DIAMETER,
             TRAFFIC_DIAMETER,
         ),
         Rect::new(
-            TRAFFIC_LEFT_PAD + TRAFFIC_STEP * 2.0,
-            cy,
+            tl_x + TRAFFIC_STEP * 2.0,
+            tl_y,
             TRAFFIC_DIAMETER,
             TRAFFIC_DIAMETER,
         ),
@@ -400,6 +276,8 @@ pub fn resolve_tree<M: Clone>(
         preferred_size,
         window_radius: theme.chrome.window_radius,
         header_rect,
+        sidebar_header_rect,
+        sidebar_clip_rect,
         traffic_lights,
         nodes,
         context_menu: builder.context_menu,
@@ -463,7 +341,7 @@ fn convert_style(s: LayoutStyle) -> Style {
     }
 }
 
-fn to_taffy_rect(e: Edges) -> TaffyRect<LengthPercentage> {
+pub(crate) fn to_taffy_rect(e: Edges) -> TaffyRect<LengthPercentage> {
     TaffyRect {
         top: length(e.top),
         right: length(e.right),
@@ -472,7 +350,7 @@ fn to_taffy_rect(e: Edges) -> TaffyRect<LengthPercentage> {
     }
 }
 
-fn to_taffy_margin(e: Edges) -> TaffyRect<LengthPercentageAuto> {
+pub(crate) fn to_taffy_margin(e: Edges) -> TaffyRect<LengthPercentageAuto> {
     TaffyRect {
         top: length(e.top),
         right: length(e.right),

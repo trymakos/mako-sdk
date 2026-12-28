@@ -7,18 +7,22 @@ mod events;
 mod layout;
 mod paint;
 mod paint_build;
+mod popup_paint;
 mod resolved;
 mod runtime;
+mod scaffold;
 
 pub use element::{
     Align, Button, Element, Grid, Justify, Label, LayoutStyle, Panel, Stack, StackDir,
     WindowScaffold,
 };
 pub use events::{
-    Command, ContextMenu, HitZone, Key, KeyEvent, MenuItem, Modifiers, TrafficButton, TrafficGlyph,
+    Command, ContextMenu, FontWeight, HitZone, IconKind, Key, KeyEvent, MenuItem, Modifiers,
+    PopupAnchor, TrafficButton, TrafficGlyph,
 };
 pub use paint::{PaintCmd, PaintList, TextAlign, compute_dirty_rects};
-pub use resolved::{MenuGeometry, ResolvedNode, ResolvedTree};
+pub use popup_paint::build_popup_paint_list;
+pub use resolved::{HitButton, MenuGeometry, ResolvedNode, ResolvedTree, resolve_popup};
 pub use runtime::{FrameOutput, UiSession};
 
 use mako_core::{ColorMode, Locale, QualityTier, Size, ThemeId};
