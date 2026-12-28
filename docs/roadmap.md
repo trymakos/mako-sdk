@@ -1,0 +1,23 @@
+# Roadmap — mako-sdk
+
+The SDK evolves **driven by real consumers** (never built in a vacuum).
+
+## Phase 0 — Minimal Core (Pilot: `mako-calculator`)
+- [ ] Initialize Cargo workspace (`edition = "2024"`, `resolver = "3"`).
+- [ ] `mako-core`: `QualityTier`, `MotionPreference`, `ThemeId`, generic i18n foundation.
+- [ ] `mako-theme`: `ThemeSpec` with **2 contrasting themes** (*Golden Gate* and *macOS 10*).
+- [ ] `mako-ui`: `MakoApp` (MVU), `taffy` layout, lazy text, minimal widgets (`Stack`, `Grid`, `Button`, `Label`, `Panel`, `ContextMenu`), and layout-driven window resizing.
+- [ ] `mako-render-cpu`: `tiny-skia` + `softbuffer` dirty-rect backend with 0% CPU at idle.
+- [ ] `mako-platform`: `winit` host (Windows 10/11 + Linux) + `accesskit`.
+- [ ] `mako-test`: headless runner to click, type, resize, and inspect `ContextMenu`.
+- [ ] **Exit criteria:** `mako-calculator` running on Win10/Win11/Linux, **< 20 MB RAM**, live theme switching, 100% of pilot flows covered by `mako-test`.
+
+## Phase 1 — Full `WindowScaffold` (Validator: `mako-settings` / `mako-notes`)
+- [ ] Complete `WindowScaffold` (`sidebar`, `toolbar`, `inspector`, `status_bar`) with structural `ChromeLayout` switching between *Golden Gate* and *macOS 10*.
+- [ ] Form & list widgets: `TextField`, `Toggle`, `Slider`, `SegmentedControl`, virtualized `ScrollView`, `Sheet`.
+- [ ] Lightweight Live Apply IPC (Named Pipe on Windows / Unix Domain Socket on Linux).
+
+## Phase 2 — GPU, Real Glass & `mako-shell` Support
+- [ ] `mako-glass`: port clean optical math and springs from `tidal-glass`.
+- [ ] `mako-render-gpu`: DirectComposition/D3D11 (Win10/11) + `wgpu`/Wayland (Linux) with 0% GPU at idle.
+- [ ] Shell styles in `mako-theme` (`DockStyle`, `MenuBarStyle`, `MenuStyle`).

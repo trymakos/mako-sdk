@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rules-and-build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check structural rules (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/check-rules.ps1
+
+      - name: Check structural rules (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: sh ./scripts/check-rules.sh
+
+      - name: Check Rust workspace (when Cargo.toml exists)
+        if: hashFiles('Cargo.toml') != ''
+        shell: bash
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
