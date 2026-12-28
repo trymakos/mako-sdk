@@ -144,3 +144,57 @@ fn window_scaffold_golden_gate_vs_macos10_body_and_sidebar_geometry() {
     assert!(session.resolved_tree().window_radius < 14.0);
     assert_ne!(gg_size, m10_size);
 }
+
+#[test]
+fn shadow_dirty_flag_triggers_on_focus_and_color_mode_change() {
+    let mut session = UiSession::new(
+        DummyApp {
+            sidebar: false,
+            clicks: 0,
+        },
+        ThemeId::GoldenGate,
+        ColorMode::Dark,
+        QualityTier::Balanced,
+        Locale::EnUs,
+    );
+    let _ = session.render_frame();
+    let idle = session.render_frame();
+    assert!(!idle.shadow_dirty);
+
+    session.set_active(false);
+    let after_blur = session.render_frame();
+    assert!(
+        after_blur.shadow_dirty,
+        "losing focus must repaint outer 20 DIP drop shadow"
+    );
+
+    session.set_color_mode(ColorMode::Light);
+    let after_light = session.render_frame();
+    assert!(
+        after_light.shadow_dirty,
+        "Dark->Light switch must repaint outer 20 DIP drop shadow"
+    );
+}
+
+#[test]
+fn deactivate_closes_context_menu_and_cancel_press_clears_state() {
+    let mut session = UiSession::new(
+        DummyApp {
+            sidebar: false,
+            clicks: 0,
+        },
+        ThemeId::GoldenGate,
+        ColorMode::Dark,
+        QualityTier::Balanced,
+        Locale::EnUs,
+    );
+    let close_rect = session
+        .resolved_tree()
+        .traffic_light_rect(TrafficButton::Close);
+    let close_pt = Point::new(close_rect.x + 6.0, close_rect.y + 6.0);
+    assert!(session.handle_left_down(close_pt));
+    assert!(session.cancel_pointer_press());
+    // Releasing after capture loss must NOT trigger Quit.
+    let _ = session.handle_left_up(close_pt);
+    assert!(session.take_commands().is_empty());
+}

@@ -39,9 +39,10 @@ pub(crate) fn build_paint_list<M: Clone>(
                 });
             }
             ResolvedKind::Titlebar { title } => {
+                // Radius 0.0: the window-body SDF clip cleanly rounds only the top corners.
                 cmds.push(PaintCmd::LinearGradientRoundedRect {
                     rect: node.rect,
-                    radius: theme.chrome.window_radius.min(10.0),
+                    radius: 0.0,
                     top: p.titlebar_top,
                     bottom: p.titlebar_bottom,
                 });

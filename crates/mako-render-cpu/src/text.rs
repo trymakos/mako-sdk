@@ -14,38 +14,59 @@ pub(crate) struct CachedGlyph {
     pub bitmap: Vec<u8>,
 }
 
-/// Lazy single-font rasterizer that can drop all font bytes and glyph bitmaps when idle.
+/// Lazy UI + symbol fallback font rasterizer that drops all font bytes and glyphs when idle.
 pub(crate) struct LazyFontCache {
-    font: Option<Font>,
-    attempted_load: bool,
+    primary: Option<Font>,
+    fallback: Option<Font>,
+    attempted_primary: bool,
+    attempted_fallback: bool,
     glyphs: HashMap<(char, u16), CachedGlyph>,
 }
 
 impl LazyFontCache {
     pub(crate) fn new() -> Self {
         Self {
-            font: None,
-            attempted_load: false,
+            primary: None,
+            fallback: None,
+            attempted_primary: false,
+            attempted_fallback: false,
             glyphs: HashMap::new(),
         }
     }
 
     pub(crate) fn has_cached_resources(&self) -> bool {
-        self.font.is_some() || !self.glyphs.is_empty()
+        self.primary.is_some() || self.fallback.is_some() || !self.glyphs.is_empty()
     }
 
-    /// Releases both parsed font bytes and all cached glyphs back to the allocator for < 1 MB idle RAM.
+    pub(crate) fn resolved_glyph_exists(&mut self, ch: char) -> bool {
+        self.ensure_primary_loaded();
+        if self
+            .primary
+            .as_ref()
+            .is_some_and(|f| f.lookup_glyph_index(ch) != 0)
+        {
+            return true;
+        }
+        self.ensure_fallback_loaded();
+        self.fallback
+            .as_ref()
+            .is_some_and(|f| f.lookup_glyph_index(ch) != 0)
+    }
+
+    /// Releases primary + fallback font bytes and all cached glyphs back to the allocator.
     pub(crate) fn release_idle(&mut self) {
-        self.font = None;
-        self.attempted_load = false;
+        self.primary = None;
+        self.fallback = None;
+        self.attempted_primary = false;
+        self.attempted_fallback = false;
         self.glyphs.clear();
         self.glyphs.shrink_to_fit();
     }
 
     pub(crate) fn measure_text(&mut self, text: &str, size_px: f32) -> (f32, f32) {
-        self.ensure_loaded();
+        self.ensure_primary_loaded();
         let px = size_px.max(8.0);
-        if self.font.is_none() {
+        if self.primary.is_none() {
             return (text.chars().count() as f32 * px * 0.55, px);
         }
         let mut width = 0.0_f32;
@@ -77,7 +98,6 @@ impl LazyFontCache {
             return;
         }
 
-        // Auto-shrink large display labels slightly when text exceeds available width.
         let mut effective_px = size_px.max(8.0);
         let (mut text_w, _) = self.measure_text(text, effective_px);
         if text_w > rect.width && rect.width > 16.0 && effective_px > 16.0 {
@@ -129,25 +149,42 @@ impl LazyFontCache {
     }
 
     fn rasterize(&mut self, ch: char, size_px: f32) -> Option<&CachedGlyph> {
-        self.ensure_loaded();
+        self.ensure_primary_loaded();
         let px_key = size_px.round().clamp(8.0, 200.0) as u16;
         let key = (ch, px_key);
         if !self.glyphs.contains_key(&key) {
             if self.glyphs.len() >= MAX_CACHED_GLYPHS {
                 self.glyphs.clear();
             }
-            let font = self.font.as_ref()?;
+            let primary_has = self
+                .primary
+                .as_ref()
+                .is_some_and(|f| f.lookup_glyph_index(ch) != 0);
+            if !primary_has {
+                self.ensure_fallback_loaded();
+            }
+            let font = if primary_has {
+                self.primary.as_ref()?
+            } else if let Some(fb) = self
+                .fallback
+                .as_ref()
+                .filter(|f| f.lookup_glyph_index(ch) != 0)
+            {
+                fb
+            } else {
+                self.primary.as_ref()?
+            };
             let (metrics, bitmap) = font.rasterize(ch, f32::from(px_key));
             self.glyphs.insert(key, CachedGlyph { metrics, bitmap });
         }
         self.glyphs.get(&key)
     }
 
-    fn ensure_loaded(&mut self) {
-        if self.attempted_load {
+    fn ensure_primary_loaded(&mut self) {
+        if self.attempted_primary {
             return;
         }
-        self.attempted_load = true;
+        self.attempted_primary = true;
         let candidates: &[&str] = if cfg!(windows) {
             &[
                 r"C:\Windows\Fonts\segoeui.ttf",
@@ -162,15 +199,38 @@ impl LazyFontCache {
                 "/usr/share/fonts/noto/NotoSans-Regular.ttf",
             ]
         };
+        self.primary = load_first_font(candidates);
+    }
 
-        for path in candidates {
-            if Path::new(path).exists()
-                && let Ok(bytes) = std::fs::read(path)
-                && let Ok(font) = Font::from_bytes(bytes, FontSettings::default())
-            {
-                self.font = Some(font);
-                return;
-            }
+    fn ensure_fallback_loaded(&mut self) {
+        if self.attempted_fallback {
+            return;
+        }
+        self.attempted_fallback = true;
+        let candidates: &[&str] = if cfg!(windows) {
+            &[
+                r"C:\Windows\Fonts\seguisym.ttf",
+                r"C:\Windows\Fonts\cambria.ttc",
+            ]
+        } else {
+            &[
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf",
+                "/usr/share/fonts/noto/NotoSansSymbols2-Regular.ttf",
+            ]
+        };
+        self.fallback = load_first_font(candidates);
+    }
+}
+
+fn load_first_font(candidates: &[&str]) -> Option<Font> {
+    for path in candidates {
+        if Path::new(path).exists()
+            && let Ok(bytes) = std::fs::read(path)
+            && let Ok(font) = Font::from_bytes(bytes, FontSettings::default())
+        {
+            return Some(font);
         }
     }
+    None
 }

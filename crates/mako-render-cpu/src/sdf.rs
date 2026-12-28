@@ -33,6 +33,20 @@ impl PixelClip {
     }
 }
 
+/// Optional rounded window-body silhouette clipping interior primitives cleanly to window corners.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BodyClip {
+    pub rect: Rect,
+    pub radius: f32,
+}
+
+impl BodyClip {
+    #[inline]
+    pub(crate) fn coverage(self, px: f32, py: f32) -> f32 {
+        (0.5 - rounded_rect_sdf(px, py, self.rect, self.radius)).clamp(0.0, 1.0)
+    }
+}
+
 /// Signed distance to a rounded rectangle (`< 0` inside, `0` on boundary, `> 0` outside).
 #[inline]
 pub(crate) fn rounded_rect_sdf(px: f32, py: f32, rect: Rect, radius: f32) -> f32 {
@@ -133,10 +147,22 @@ pub(crate) fn draw_window_body_shadow(
     scale: f32,
     active: bool,
     dark: bool,
+    opaque_surface: bool,
 ) {
     let body_premul = pack_premul_bgra(body_color);
+    if opaque_surface {
+        for y in clip.y0..clip.y1 {
+            let row = y as usize * stride;
+            for x in clip.x0..clip.x1 {
+                pixels[row + x as usize] = body_premul;
+            }
+        }
+        return;
+    }
+
     let body_x0 = body.x.ceil() as i32;
     let body_x1 = body.right().floor() as i32;
+    let rim_pad = (1.5 * scale).ceil() as i32 + 1;
     let r_i = radius.ceil() as i32 + 2;
     let flat_y0 = body.y.ceil() as i32 + r_i;
     let flat_y1 = body.bottom().floor() as i32 - r_i;
@@ -150,7 +176,7 @@ pub(crate) fn draw_window_body_shadow(
         let rim_color = spec_top.mix(spec_bottom, t_y);
 
         for x in clip.x0..clip.x1 {
-            if in_flat_y && x > body_x0 + 2 && x < body_x1 - 2 {
+            if in_flat_y && x > body_x0 + rim_pad && x < body_x1 - rim_pad {
                 pixels[row + x as usize] = body_premul;
                 continue;
             }
@@ -168,7 +194,6 @@ pub(crate) fn draw_window_body_shadow(
                 ((sh_a * 255.0).round() as u32) << 24
             };
 
-            // Inner 1px specular hairline around the squircle rim.
             if d > -1.5 * scale && d < 0.5 {
                 let rim_cov = (1.0 - (d + 0.5 * scale).abs() / scale.max(1.0)).clamp(0.0, 1.0);
                 if rim_cov > 0.0 {
@@ -180,10 +205,12 @@ pub(crate) fn draw_window_body_shadow(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn fill_rounded_rect(
     pixels: &mut [u32],
     stride: usize,
     clip: PixelClip,
+    body_clip: Option<BodyClip>,
     rect: Rect,
     radius: f32,
     top: Color,
@@ -199,7 +226,7 @@ pub(crate) fn fill_rounded_rect(
     let inner_x1 = (rect.right() - radius).floor() as i32 - 1;
     let inner_y0 = (rect.y + radius).ceil() as i32 + 1;
     let inner_y1 = (rect.bottom() - radius).floor() as i32 - 1;
-    let opaque_solid = solid && top.a == 255;
+    let opaque_solid = solid && top.a == 255 && body_clip.is_none();
     let solid_px = pack_premul_bgra(top);
 
     for y in sub.y0..sub.y1 {
@@ -217,9 +244,16 @@ pub(crate) fn fill_rounded_rect(
                 pixels[row + x as usize] = solid_px;
                 continue;
             }
-            let d = rounded_rect_sdf(x as f32 + 0.5, py, rect, radius);
+            let px = x as f32 + 0.5;
+            let d = rounded_rect_sdf(px, py, rect, radius);
             if d < 0.5 {
-                let cov = (0.5 - d).clamp(0.0, 1.0);
+                let mut cov = (0.5 - d).clamp(0.0, 1.0);
+                if let Some(bc) = body_clip {
+                    cov *= bc.coverage(px, py);
+                    if cov <= 0.0 {
+                        continue;
+                    }
+                }
                 let idx = row + x as usize;
                 pixels[idx] = blend_premul_over(pixels[idx], color, cov);
             }
@@ -227,10 +261,12 @@ pub(crate) fn fill_rounded_rect(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn stroke_rounded_rect(
     pixels: &mut [u32],
     stride: usize,
     clip: PixelClip,
+    body_clip: Option<BodyClip>,
     rect: Rect,
     radius: f32,
     width: f32,
@@ -248,10 +284,17 @@ pub(crate) fn stroke_rounded_rect(
         let py = y as f32 + 0.5;
         let row = y as usize * stride;
         for x in sub.x0..sub.x1 {
-            let d = rounded_rect_sdf(x as f32 + 0.5, py, rect, radius);
+            let px = x as f32 + 0.5;
+            let d = rounded_rect_sdf(px, py, rect, radius);
             let ring_d = (d + half).abs() - half;
             if ring_d < 0.5 {
-                let cov = (0.5 - ring_d).clamp(0.0, 1.0);
+                let mut cov = (0.5 - ring_d).clamp(0.0, 1.0);
+                if let Some(bc) = body_clip {
+                    cov *= bc.coverage(px, py);
+                    if cov <= 0.0 {
+                        continue;
+                    }
+                }
                 let idx = row + x as usize;
                 pixels[idx] = blend_premul_over(pixels[idx], color, cov);
             }

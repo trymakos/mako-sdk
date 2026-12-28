@@ -9,7 +9,8 @@ use mako_core::{Point, Rect};
 use mako_ui::{PaintCmd, PaintList};
 
 use crate::sdf::{
-    PixelClip, draw_traffic_light, draw_window_body_shadow, fill_rounded_rect, stroke_rounded_rect,
+    BodyClip, PixelClip, draw_traffic_light, draw_window_body_shadow, fill_rounded_rect,
+    stroke_rounded_rect,
 };
 use crate::text::LazyFontCache;
 
@@ -38,6 +39,11 @@ impl CpuRenderer {
         self.fonts.has_cached_resources()
     }
 
+    /// True when `ch` resolves to a real glyph in either the primary or fallback symbol font.
+    pub fn resolved_glyph_exists(&mut self, ch: char) -> bool {
+        self.fonts.resolved_glyph_exists(ch)
+    }
+
     /// Releases font bytes, glyph cache, and any optional staging buffer back to the allocator.
     pub fn release_idle_caches(&mut self) {
         self.fonts.release_idle();
@@ -59,25 +65,19 @@ impl CpuRenderer {
         dirty_rects: &[Rect],
         scale: f32,
     ) {
-        let scale = scale.max(1.0);
-        let stride = width_px as usize;
-        if pixels.len() < stride * (height_px as usize) || dirty_rects.is_empty() {
-            return;
-        }
-
-        for dirty in dirty_rects {
-            let scaled_dirty = scale_rect(*dirty, Point::ZERO, scale);
-            let clip = PixelClip::from_rect(scaled_dirty, width_px, height_px);
-            if clip.is_empty() {
-                continue;
-            }
-            for cmd in &list.commands {
-                draw_cmd(pixels, stride, clip, origin, cmd, scale, &mut self.fonts);
-            }
-        }
+        self.render_internal(
+            pixels,
+            width_px,
+            height_px,
+            origin,
+            list,
+            dirty_rects,
+            scale,
+            false,
+        );
     }
 
-    /// Renders into an internal packed-XRGB buffer (used by the Linux `softbuffer` backend).
+    /// Renders into an internal opaque packed-XRGB buffer (used by the Linux `softbuffer` backend).
     pub fn render_xrgb(
         &mut self,
         list: &PaintList,
@@ -98,19 +98,63 @@ impl CpuRenderer {
             dirty_rects.to_vec()
         };
         let mut buf = std::mem::take(&mut self.staging);
-        self.render_into_bgra(&mut buf, w, h, Point::ZERO, list, &dirty, scale);
+        self.render_internal(&mut buf, w, h, Point::ZERO, list, &dirty, scale, true);
         self.staging = buf;
         (w, h, &self.staging)
     }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_internal(
+        &mut self,
+        pixels: &mut [u32],
+        width_px: u32,
+        height_px: u32,
+        origin: Point,
+        list: &PaintList,
+        dirty_rects: &[Rect],
+        scale: f32,
+        opaque_surface: bool,
+    ) {
+        let scale = scale.max(1.0);
+        let stride = width_px as usize;
+        if pixels.len() < stride * (height_px as usize) || dirty_rects.is_empty() {
+            return;
+        }
+
+        for dirty in dirty_rects {
+            let scaled_dirty = scale_rect(*dirty, Point::ZERO, scale);
+            let clip = PixelClip::from_rect(scaled_dirty, width_px, height_px);
+            if clip.is_empty() {
+                continue;
+            }
+            let mut body_clip: Option<BodyClip> = None;
+            for cmd in &list.commands {
+                draw_cmd(
+                    pixels,
+                    stride,
+                    clip,
+                    &mut body_clip,
+                    origin,
+                    cmd,
+                    scale,
+                    opaque_surface,
+                    &mut self.fonts,
+                );
+            }
+        }
+    }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_cmd(
     pixels: &mut [u32],
     stride: usize,
     clip: PixelClip,
+    body_clip: &mut Option<BodyClip>,
     origin: Point,
     cmd: &PaintCmd,
     scale: f32,
+    opaque_surface: bool,
     fonts: &mut LazyFontCache,
 ) {
     match cmd {
@@ -124,19 +168,25 @@ fn draw_cmd(
             dark,
         } => {
             let r = scale_rect(*body, origin, scale);
+            let rad = *radius * scale;
             draw_window_body_shadow(
                 pixels,
                 stride,
                 clip,
                 r,
-                *radius * scale,
+                rad,
                 *body_color,
                 *spec_top,
                 *spec_bottom,
                 scale,
                 *active,
                 *dark,
+                opaque_surface,
             );
+            *body_clip = (!opaque_surface && rad > 0.01).then_some(BodyClip {
+                rect: r,
+                radius: rad,
+            });
         }
         PaintCmd::TrafficLight {
             rect,
@@ -153,7 +203,16 @@ fn draw_cmd(
             color,
         } => {
             let r = scale_rect(*rect, origin, scale);
-            fill_rounded_rect(pixels, stride, clip, r, *radius * scale, *color, *color);
+            fill_rounded_rect(
+                pixels,
+                stride,
+                clip,
+                *body_clip,
+                r,
+                *radius * scale,
+                *color,
+                *color,
+            );
         }
         PaintCmd::LinearGradientRoundedRect {
             rect,
@@ -162,7 +221,16 @@ fn draw_cmd(
             bottom,
         } => {
             let r = scale_rect(*rect, origin, scale);
-            fill_rounded_rect(pixels, stride, clip, r, *radius * scale, *top, *bottom);
+            fill_rounded_rect(
+                pixels,
+                stride,
+                clip,
+                *body_clip,
+                r,
+                *radius * scale,
+                *top,
+                *bottom,
+            );
         }
         PaintCmd::StrokeRoundedRect {
             rect,
@@ -175,6 +243,7 @@ fn draw_cmd(
                 pixels,
                 stride,
                 clip,
+                *body_clip,
                 r,
                 *radius * scale,
                 *width * scale,

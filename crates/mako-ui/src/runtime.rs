@@ -13,6 +13,7 @@ use crate::{MakoApp, ViewContext};
 pub struct FrameOutput {
     pub paint_list: PaintList,
     pub dirty_rects: Vec<Rect>,
+    pub shadow_dirty: bool,
     pub resize_window_to: Option<Size>,
 }
 
@@ -87,8 +88,24 @@ impl<A: MakoApp> UiSession<A> {
     }
 
     pub fn set_active(&mut self, active: bool) -> bool {
-        let changed = self.active_window != active;
+        let mut changed = self.active_window != active;
         self.active_window = active;
+        if !active {
+            if self.menu_anchor.take().is_some() {
+                self.hovered_menu_row = None;
+                changed = true;
+            }
+            if self.cancel_pointer_press() {
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    pub fn cancel_pointer_press(&mut self) -> bool {
+        let changed = self.pressed_button.is_some() || self.pressed_traffic.is_some();
+        self.pressed_button = None;
+        self.pressed_traffic = None;
         changed
     }
 
@@ -306,6 +323,12 @@ impl<A: MakoApp> UiSession<A> {
         };
         let paint_list = build_paint_list(tree, &self.theme, &state);
         let dirty_rects = compute_dirty_rects(self.last_paint.as_ref(), &paint_list);
+        let shadow_dirty = match &self.last_paint {
+            None => true,
+            Some(prev) => {
+                prev.size != paint_list.size || prev.commands.first() != paint_list.commands.first()
+            }
+        };
         let resize_window_to = match prev_size {
             Some(old) if old != paint_list.size => Some(paint_list.size),
             None => Some(paint_list.size),
@@ -315,6 +338,7 @@ impl<A: MakoApp> UiSession<A> {
         FrameOutput {
             paint_list,
             dirty_rects,
+            shadow_dirty,
             resize_window_to,
         }
     }

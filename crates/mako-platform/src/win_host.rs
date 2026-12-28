@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::ptr::{null, null_mut};
 use std::time::Instant;
 
@@ -11,17 +12,18 @@ use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetWindowRect, IDC_ARROW,
     LoadCursorW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW,
-    QS_ALLINPUT, RegisterClassExW, SPI_GETWORKAREA, SW_MINIMIZE, SW_SHOW, SetWindowDisplayAffinity,
-    SetWindowLongPtrW, ShowWindow, SystemParametersInfoW, TranslateMessage, ULW_ALPHA,
-    UPDATELAYEREDWINDOWINFO, UpdateLayeredWindowIndirect, WDA_NONE, WM_QUIT, WNDCLASSEXW,
-    WS_EX_APPWINDOW, WS_EX_LAYERED, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
+    QS_ALLINPUT, RegisterClassExW, SPI_GETWORKAREA, SW_MINIMIZE, SW_SHOW, SWP_NOACTIVATE,
+    SWP_NOZORDER, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    SystemParametersInfoW, TranslateMessage, ULW_ALPHA, UPDATELAYEREDWINDOWINFO,
+    UpdateLayeredWindowIndirect, WDA_NONE, WM_QUIT, WNDCLASSEXW, WS_EX_APPWINDOW, WS_EX_LAYERED,
+    WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
 };
 
 use crate::RunConfig;
 use crate::idle_policy::IdleMemoryPolicy;
 use crate::win_dib::{
-    DibSurface, clear_window_region, enable_per_monitor_v2, read_clipboard_text, settle_memory,
-    write_clipboard_text,
+    DibSurface, clamp_to_work_area, clear_window_region, enable_per_monitor_v2,
+    read_clipboard_text, settle_memory, write_clipboard_text,
 };
 use crate::win_proc::wnd_proc;
 
@@ -36,6 +38,17 @@ pub(crate) struct WinHostState<A: MakoApp> {
     pub(crate) needs_present: bool,
     pub(crate) force_full_present: bool,
     pub(crate) should_quit: bool,
+}
+
+struct PendingPresent {
+    hwnd: HWND,
+    mem_dc: windows_sys::Win32::Graphics::Gdi::HDC,
+    dst_x: i32,
+    dst_y: i32,
+    width: i32,
+    height: i32,
+    full_update: bool,
+    dirty_rc: RECT,
 }
 
 impl<A: MakoApp> WinHostState<A> {
@@ -55,38 +68,9 @@ impl<A: MakoApp> WinHostState<A> {
         Point::new(x_px as f32 / self.scale - m, y_px as f32 / self.scale - m)
     }
 
-    fn execute_commands(&mut self) {
-        for cmd in self.session.take_commands() {
-            match cmd {
-                Command::SetClipboard(text) => write_clipboard_text(&text),
-                Command::RequestPaste => {
-                    if let Some(text) = read_clipboard_text()
-                        && self.session.handle_paste(text)
-                    {
-                        self.needs_present = true;
-                    }
-                }
-                Command::Minimize => {
-                    // SAFETY: Minimizes our own top-level HWND.
-                    unsafe {
-                        ShowWindow(self.hwnd, SW_MINIMIZE);
-                    }
-                }
-                Command::Quit => {
-                    self.should_quit = true;
-                    // SAFETY: Destroys our own top-level HWND cleanly.
-                    unsafe {
-                        DestroyWindow(self.hwnd);
-                    }
-                }
-                Command::SetTheme(_) | Command::SetColorMode(_) | Command::SetQuality(_) => {}
-            }
-        }
-    }
-
-    fn present_if_needed(&mut self) {
+    fn prepare_present(&mut self) -> Option<PendingPresent> {
         if !self.needs_present || self.policy.is_minimized() || self.should_quit {
-            return;
+            return None;
         }
         self.needs_present = false;
         if self.force_full_present {
@@ -104,10 +88,10 @@ impl<A: MakoApp> WinHostState<A> {
             .is_none_or(|d| d.width() != total_w || d.height() != total_h);
         if resized {
             self.dib = DibSurface::new(total_w, total_h).ok();
-            clear_window_region(self.hwnd);
         }
+        let full_update = resized || frame.shadow_dirty;
 
-        let dirty_frame_rects: Vec<Rect> = if resized {
+        let dirty_frame_rects: Vec<Rect> = if full_update {
             vec![Rect::new(
                 0.0,
                 0.0,
@@ -115,7 +99,7 @@ impl<A: MakoApp> WinHostState<A> {
                 total_h as f32 / self.scale,
             )]
         } else if frame.dirty_rects.is_empty() {
-            return;
+            return None;
         } else {
             frame
                 .dirty_rects
@@ -124,9 +108,7 @@ impl<A: MakoApp> WinHostState<A> {
                 .collect()
         };
 
-        let Some(dib) = self.dib.as_mut() else {
-            return;
-        };
+        let dib = self.dib.as_mut()?;
         self.renderer.render_into_bgra(
             dib.pixels_mut(),
             total_w,
@@ -154,42 +136,32 @@ impl<A: MakoApp> WinHostState<A> {
             right: 0,
             bottom: 0,
         };
-        // SAFETY: Reads current top-left screen coordinates of our own HWND.
+        // SAFETY: Reads current top-left screen position of our own HWND.
         unsafe {
             GetWindowRect(self.hwnd, &mut win_rc);
         }
-        let dst_pt = POINT {
-            x: win_rc.left,
-            y: win_rc.top,
+        let (dst_x, dst_y) = if resized {
+            clamp_to_work_area(
+                self.hwnd,
+                win_rc.left,
+                win_rc.top,
+                total_w as i32,
+                total_h as i32,
+            )
+        } else {
+            (win_rc.left, win_rc.top)
         };
-        let src_pt = POINT { x: 0, y: 0 };
-        let size = SIZE {
-            cx: total_w as i32,
-            cy: total_h as i32,
-        };
-        let blend = BLENDFUNCTION {
-            BlendOp: AC_SRC_OVER as u8,
-            BlendFlags: 0,
-            SourceConstantAlpha: 255,
-            AlphaFormat: AC_SRC_ALPHA as u8,
-        };
-        let info = UPDATELAYEREDWINDOWINFO {
-            cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
-            hdcDst: null_mut(),
-            pptDst: &dst_pt,
-            psize: &size,
-            hdcSrc: dib.mem_dc(),
-            pptSrc: &src_pt,
-            crKey: 0,
-            pblend: &blend,
-            dwFlags: ULW_ALPHA,
-            prcDirty: if resized { null() } else { &dirty_rc },
-        };
-        // SAFETY: Presents our premultiplied BGRA DIB to our layered HWND.
-        unsafe {
-            UpdateLayeredWindowIndirect(self.hwnd, &info);
-        }
-        self.policy.mark_frame_presented(Instant::now());
+
+        Some(PendingPresent {
+            hwnd: self.hwnd,
+            mem_dc: dib.mem_dc(),
+            dst_x,
+            dst_y,
+            width: total_w as i32,
+            height: total_h as i32,
+            full_update,
+            dirty_rc,
+        })
     }
 
     pub(crate) fn run_idle_housekeeping(&mut self) {
@@ -208,6 +180,99 @@ impl<A: MakoApp> WinHostState<A> {
         }
         if trimmed {
             settle_memory();
+        }
+    }
+}
+
+fn commit_present<A: MakoApp>(cell: &RefCell<WinHostState<A>>) {
+    let pending = cell.borrow_mut().prepare_present();
+    let Some(p) = pending else {
+        return;
+    };
+    if p.full_update {
+        clear_window_region(p.hwnd);
+    }
+    let dst_pt = POINT {
+        x: p.dst_x,
+        y: p.dst_y,
+    };
+    let src_pt = POINT { x: 0, y: 0 };
+    let size = SIZE {
+        cx: p.width,
+        cy: p.height,
+    };
+    let blend = BLENDFUNCTION {
+        BlendOp: AC_SRC_OVER as u8,
+        BlendFlags: 0,
+        SourceConstantAlpha: 255,
+        AlphaFormat: AC_SRC_ALPHA as u8,
+    };
+    let info = UPDATELAYEREDWINDOWINFO {
+        cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
+        hdcDst: null_mut(),
+        pptDst: &dst_pt,
+        psize: &size,
+        hdcSrc: p.mem_dc,
+        pptSrc: &src_pt,
+        crKey: 0,
+        pblend: &blend,
+        dwFlags: ULW_ALPHA,
+        prcDirty: if p.full_update { null() } else { &p.dirty_rc },
+    };
+    // SAFETY: No `RefMut` borrow is held; `p.mem_dc` stays alive because no re-entrant handler drops `dib` during present.
+    let ok = unsafe { UpdateLayeredWindowIndirect(p.hwnd, &info) };
+    if ok == 0 && p.full_update {
+        // SAFETY: Retry once after forcing HWND size update and clearing any stale region.
+        unsafe {
+            SetWindowPos(
+                p.hwnd,
+                null_mut(),
+                p.dst_x,
+                p.dst_y,
+                p.width,
+                p.height,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+            clear_window_region(p.hwnd);
+            UpdateLayeredWindowIndirect(p.hwnd, &info);
+        }
+    }
+    cell.borrow_mut()
+        .policy
+        .mark_frame_presented(Instant::now());
+}
+
+fn drain_commands<A: MakoApp>(cell: &RefCell<WinHostState<A>>) {
+    let (hwnd, cmds) = {
+        let mut state = cell.borrow_mut();
+        (state.hwnd, state.session.take_commands())
+    };
+    // Execute Win32 side effects with NO active `RefMut` borrow so re-entrant messages are safe.
+    for cmd in cmds {
+        match cmd {
+            Command::SetClipboard(text) => write_clipboard_text(&text),
+            Command::RequestPaste => {
+                if let Some(text) = read_clipboard_text() {
+                    let mut state = cell.borrow_mut();
+                    if state.session.handle_paste(text) {
+                        state.needs_present = true;
+                    }
+                }
+            }
+            Command::Minimize => {
+                // SAFETY: Minimizes our own top-level HWND with no `RefMut` held.
+                unsafe {
+                    ShowWindow(hwnd, SW_MINIMIZE);
+                }
+            }
+            Command::Quit => {
+                cell.borrow_mut().should_quit = true;
+                // SAFETY: Destroys our own top-level HWND with no `RefMut` held.
+                unsafe {
+                    DestroyWindow(hwnd);
+                }
+            }
+            Command::SetTheme(_) | Command::SetColorMode(_) | Command::SetQuality(_) => {}
         }
     }
 }
@@ -250,29 +315,15 @@ pub(crate) fn run_windows_app<A: MakoApp + 'static>(
         };
         RegisterClassExW(&wc);
 
-        let mut work = RECT {
-            left: 0,
-            top: 0,
-            right: 1280,
-            bottom: 720,
-        };
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, std::ptr::from_mut(&mut work).cast(), 0);
-        let init_body = session.window_size();
-        let m = session.theme().chrome.shadow_margin;
-        let w = (init_body.width + m * 2.0).round() as i32;
-        let h = (init_body.height + m * 2.0).round() as i32;
-        let x = work.left + ((work.right - work.left) - w) / 2;
-        let y = work.top + ((work.bottom - work.top) - h) / 2;
-
         CreateWindowExW(
             WS_EX_LAYERED | WS_EX_APPWINDOW,
             class_name.as_ptr(),
             title.as_ptr(),
             WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU,
-            x,
-            y,
-            w,
-            h,
+            0,
+            0,
+            1,
+            1,
             null_mut(),
             null_mut(),
             hinstance,
@@ -283,14 +334,29 @@ pub(crate) fn run_windows_app<A: MakoApp + 'static>(
         return Err("CreateWindowExW failed".into());
     }
 
-    // SAFETY: Enforces `WDA_NONE` and queries per-monitor DPI.
+    // SAFETY: Enforces `WDA_NONE`, reads real DPI scale, and centers window at scaled physical bounds.
     let scale = unsafe {
         SetWindowDisplayAffinity(hwnd, WDA_NONE);
         let dpi = GetDpiForWindow(hwnd);
-        if dpi > 0 { dpi as f32 / 96.0 } else { 1.0 }
+        let scale = if dpi > 0 { dpi as f32 / 96.0 } else { 1.0 };
+        let mut work = RECT {
+            left: 0,
+            top: 0,
+            right: 1280,
+            bottom: 720,
+        };
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, std::ptr::from_mut(&mut work).cast(), 0);
+        let init_body = session.window_size();
+        let m = session.theme().chrome.shadow_margin;
+        let w = ((init_body.width + m * 2.0) * scale).round() as i32;
+        let h = ((init_body.height + m * 2.0) * scale).round() as i32;
+        let x = work.left + ((work.right - work.left) - w) / 2;
+        let y = work.top + ((work.bottom - work.top) - h) / 2;
+        SetWindowPos(hwnd, null_mut(), x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        scale
     };
 
-    let mut state = Box::new(WinHostState {
+    let raw_cell = Box::into_raw(Box::new(RefCell::new(WinHostState {
         hwnd,
         session,
         renderer: CpuRenderer::new(),
@@ -301,41 +367,45 @@ pub(crate) fn run_windows_app<A: MakoApp + 'static>(
         needs_present: true,
         force_full_present: true,
         should_quit: false,
-    });
-    let state_ptr = std::ptr::from_mut(state.as_mut()) as isize;
-    // SAFETY: Attaches `state_ptr` for the duration of the loop below; cleared before drop.
+    })));
+    // SAFETY: `raw_cell` remains valid on the heap until `GWLP_USERDATA` is zeroed and `Box::from_raw` runs below.
     unsafe {
-        SetWindowLongPtrW(hwnd, GWLP_USERDATA, state_ptr);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, raw_cell as isize);
         ShowWindow(hwnd, SW_SHOW);
     }
+    let cell = unsafe { &*raw_cell };
 
-    state.present_if_needed();
+    commit_present(cell);
 
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     loop {
-        // SAFETY: Standard Win32 message drain followed by zero-CPU idle sleep.
+        let mut quit_received = false;
+        // SAFETY: Standard Win32 message drain with zero borrows held on `cell`.
         unsafe {
             while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                 if msg.message == WM_QUIT {
-                    SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-                    return Ok(());
+                    quit_received = true;
+                    break;
                 }
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
         }
-        state.execute_commands();
-        state.present_if_needed();
-        state.run_idle_housekeeping();
-        if state.should_quit {
+        if quit_received {
+            break;
+        }
+        drain_commands(cell);
+        commit_present(cell);
+        cell.borrow_mut().run_idle_housekeeping();
+        if cell.borrow().should_quit {
             break;
         }
 
-        let timeout_ms = match state.policy.next_deadline() {
+        let timeout_ms = match cell.borrow().policy.next_deadline() {
             Some(deadline) => deadline
                 .saturating_duration_since(Instant::now())
                 .as_millis()
-                .min(60_000) as u32,
+                .clamp(1, 60_000) as u32,
             None => u32::MAX,
         };
         // SAFETY: Sleeps at 0% CPU until the next input message or idle-trim deadline.
@@ -344,9 +414,10 @@ pub(crate) fn run_windows_app<A: MakoApp + 'static>(
         }
     }
 
-    // SAFETY: Clears GWLP_USERDATA before `state` drops.
+    // SAFETY: Detaches `GWLP_USERDATA` first, then reclaims `Box<RefCell<WinHostState<A>>>`.
     unsafe {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+        drop(Box::from_raw(raw_cell));
     }
     Ok(())
 }

@@ -4,7 +4,8 @@ use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::{HANDLE, HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
-    DeleteDC, DeleteObject, GetWindowRgnBox, HBITMAP, HDC, HGDIOBJ, SelectObject, SetWindowRgn,
+    DeleteDC, DeleteObject, GetMonitorInfoW, GetWindowRgnBox, HBITMAP, HDC, HGDIOBJ,
+    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, SelectObject, SetWindowRgn,
 };
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
@@ -136,6 +137,26 @@ pub(crate) fn clear_window_region(hwnd: HWND) {
         if GetWindowRgnBox(hwnd, &mut rc) != 0 {
             SetWindowRgn(hwnd, null_mut(), 0);
         }
+    }
+}
+
+/// Clamps a window's `(x, y)` so its frame fits inside the nearest monitor's work area.
+pub(crate) fn clamp_to_work_area(hwnd: HWND, x: i32, y: i32, w: i32, h: i32) -> (i32, i32) {
+    // SAFETY: Queries work-area bounds of the monitor hosting `hwnd`.
+    unsafe {
+        let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if hmon.is_null() {
+            return (x, y);
+        }
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(hmon, &mut info) == 0 {
+            return (x, y);
+        }
+        let wa = info.rcWork;
+        let max_x = (wa.right - w).max(wa.left);
+        let max_y = (wa.bottom - h).max(wa.top);
+        (x.clamp(wa.left, max_x), y.clamp(wa.top, max_y))
     }
 }
 

@@ -34,6 +34,7 @@ pub(crate) fn run_linux_app<A: MakoApp + 'static>(app: A, config: RunConfig) -> 
         modifiers: ModifiersState::empty(),
         clipboard: arboard::Clipboard::new().ok(),
         needs_redraw: true,
+        surface_needs_present: true,
     };
 
     event_loop
@@ -50,6 +51,7 @@ struct LinuxHost<A: MakoApp> {
     modifiers: ModifiersState,
     clipboard: Option<arboard::Clipboard>,
     needs_redraw: bool,
+    surface_needs_present: bool,
 }
 
 impl<A: MakoApp> LinuxHost<A> {
@@ -73,6 +75,8 @@ impl<A: MakoApp> LinuxHost<A> {
                         win.set_minimized(true);
                     }
                     self.renderer.release_idle_caches();
+                    self.session.invalidate_full_frame();
+                    self.surface_needs_present = true;
                 }
                 Command::Quit => event_loop.exit(),
                 Command::SetTheme(_) | Command::SetColorMode(_) | Command::SetQuality(_) => {}
@@ -89,13 +93,22 @@ impl<A: MakoApp> LinuxHost<A> {
         if let Some(new_size) = frame.resize_window_to {
             let _ = window.request_inner_size(LogicalSize::new(new_size.width, new_size.height));
         }
-        if frame.dirty_rects.is_empty() {
+        if frame.dirty_rects.is_empty() && !self.surface_needs_present {
             return;
         }
+        self.surface_needs_present = false;
         let scale = window.scale_factor() as f32;
-        let (w_px, h_px, pixels) =
-            self.renderer
-                .render_xrgb(&frame.paint_list, &frame.dirty_rects, scale);
+        let dirty = if frame.dirty_rects.is_empty() {
+            vec![mako_core::Rect::new(
+                0.0,
+                0.0,
+                frame.paint_list.size.width,
+                frame.paint_list.size.height,
+            )]
+        } else {
+            frame.dirty_rects
+        };
+        let (w_px, h_px, pixels) = self.renderer.render_xrgb(&frame.paint_list, &dirty, scale);
 
         if let Some(surface) = self.surface.as_mut()
             && let (Some(nw), Some(nh)) = (NonZeroU32::new(w_px), NonZeroU32::new(h_px))
@@ -129,6 +142,7 @@ impl<A: MakoApp> ApplicationHandler for LinuxHost<A> {
             .and_then(|ctx| Surface::new(&ctx, win.clone()).ok());
         self.window = Some(win);
         self.needs_redraw = true;
+        self.surface_needs_present = true;
         if let Some(w) = &self.window {
             w.request_redraw();
         }
@@ -149,6 +163,26 @@ impl<A: MakoApp> ApplicationHandler for LinuxHost<A> {
                         phys.width as f32 / scale,
                         phys.height as f32 / scale,
                     ));
+                    self.surface_needs_present = true;
+                    self.needs_redraw = true;
+                }
+            }
+            WindowEvent::ScaleFactorChanged { .. } => {
+                self.session.invalidate_full_frame();
+                self.surface_needs_present = true;
+                self.needs_redraw = true;
+            }
+            WindowEvent::Focused(focused) => {
+                if self.session.set_active(focused) {
+                    self.needs_redraw = true;
+                }
+                if focused {
+                    self.surface_needs_present = true;
+                    self.needs_redraw = true;
+                }
+            }
+            WindowEvent::CursorLeft { .. } => {
+                if self.session.handle_pointer_leave() {
                     self.needs_redraw = true;
                 }
             }
@@ -195,6 +229,7 @@ impl<A: MakoApp> ApplicationHandler for LinuxHost<A> {
                 }
             }
             WindowEvent::RedrawRequested => {
+                self.surface_needs_present = true;
                 self.present_frame();
                 return;
             }

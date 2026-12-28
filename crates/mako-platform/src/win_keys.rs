@@ -4,7 +4,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 
 pub(crate) fn current_modifiers() -> Modifiers {
-    // SAFETY: Queries asynchronous keyboard modifier bitmask for the current thread.
+    // SAFETY: Queries keyboard modifier state on the current UI thread.
     unsafe {
         Modifiers {
             ctrl: (GetKeyState(i32::from(VK_CONTROL)) as u16 & 0x8000) != 0,
@@ -16,7 +16,8 @@ pub(crate) fn current_modifiers() -> Modifiers {
 }
 
 pub(crate) fn map_keydown(vk: u16, modifiers: Modifiers) -> Option<KeyEvent> {
-    if modifiers.ctrl {
+    // Exclude AltGr (Ctrl+Alt on Windows) from shortcut interception.
+    if modifiers.ctrl && !modifiers.alt {
         let ch = match vk {
             0x43 => Some("c"),
             0x56 => Some("v"),
@@ -41,7 +42,8 @@ pub(crate) fn map_keydown(vk: u16, modifiers: Modifiers) -> Option<KeyEvent> {
 }
 
 pub(crate) fn map_char(code_unit: u32, modifiers: Modifiers) -> Option<KeyEvent> {
-    if modifiers.ctrl || code_unit < 0x20 {
+    // Allow AltGr (Ctrl+Alt) printable characters such as `/` on pt-BR ABNT2 keyboards.
+    if (modifiers.ctrl && !modifiers.alt) || code_unit < 0x20 {
         return None;
     }
     let ch = char::from_u32(code_unit)?;
