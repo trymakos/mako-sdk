@@ -110,7 +110,7 @@ fn selection_slice(value: &str, edit: &TextEditState) -> String {
 impl<A: MakoApp> UiSession<A> {
     fn field_info(&self, id: &str) -> Option<FieldInfo<A::Message>> {
         self.resolved_tree()
-            .nodes
+            .interactive_nodes()
             .iter()
             .find_map(|node| match &node.kind {
                 ResolvedKind::TextField {

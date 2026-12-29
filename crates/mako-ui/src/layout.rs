@@ -387,6 +387,7 @@ pub fn resolve_tree<M: Clone>(
     }
     nodes.sort_by_key(|n| match n.kind {
         ResolvedKind::WindowBackdrop => 0,
+        ResolvedKind::SheetBackdrop => 6,
         ResolvedKind::Titlebar { .. } | ResolvedKind::SidebarFrame => 1,
         ResolvedKind::Panel { .. } => 2,
         ResolvedKind::Container { .. } | ResolvedKind::List { .. } => 3,
@@ -410,6 +411,7 @@ pub fn resolve_tree<M: Clone>(
         traffic_lights,
         nodes,
         context_menu: builder.context_menu,
+        sheet: None,
     }
 }
 

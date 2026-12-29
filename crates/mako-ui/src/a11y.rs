@@ -168,6 +168,13 @@ pub(crate) fn build_snapshot<M: Clone>(
     let mut list_items: Vec<(String, u64)> = Vec::new();
 
     for (index, node) in tree.nodes.iter().enumerate() {
+        if tree
+            .sheet
+            .as_ref()
+            .is_some_and(|sheet| index < sheet.first_node)
+        {
+            continue;
+        }
         match &node.kind {
             ResolvedKind::Button {
                 id,
@@ -415,7 +422,11 @@ impl<A: MakoApp> UiSession<A> {
     pub(crate) fn focusable_ids(&self) -> Vec<String> {
         let tree = self.resolved_tree();
         let mut ids = Vec::new();
-        for node in &tree.nodes {
+        let nodes = match &tree.sheet {
+            Some(sheet) => &tree.nodes[sheet.first_node..],
+            None => &tree.nodes[..],
+        };
+        for node in nodes {
             let id = match &node.kind {
                 ResolvedKind::Button {
                     id,

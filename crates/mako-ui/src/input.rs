@@ -7,6 +7,9 @@ use crate::runtime::{ActivePopup, UiSession};
 
 impl<A: MakoApp> UiSession<A> {
     pub fn handle_scroll(&mut self, point: Point, delta_lines: f32) -> bool {
+        if self.resolved_tree().sheet.is_some() {
+            return false;
+        }
         let tree = self.resolved_tree();
         let Some(vp) = tree.sidebar_viewport else {
             return false;
@@ -78,6 +81,9 @@ impl<A: MakoApp> UiSession<A> {
     }
 
     pub fn handle_left_down(&mut self, point: Point) -> bool {
+        if self.handle_sheet_click(point) {
+            return true;
+        }
         if !self.external_popup
             && let Some(menu) = self.open_menu()
         {
@@ -172,6 +178,12 @@ impl<A: MakoApp> UiSession<A> {
     }
 
     pub fn handle_right_click(&mut self, point: Point) -> bool {
+        if self.handle_sheet_click(point) {
+            return true;
+        }
+        if self.resolved_tree().sheet.is_some() {
+            return true;
+        }
         let Some(menu) = self.resolved_tree().context_menu.clone() else {
             return false;
         };
@@ -195,6 +207,15 @@ impl<A: MakoApp> UiSession<A> {
     }
 
     pub fn handle_key(&mut self, event: KeyEvent) -> bool {
+        if self.active_popup.is_none()
+            && event.key == Key::Escape
+            && self.resolved_tree().sheet.is_some()
+        {
+            if let Some(msg) = self.sheet_dismiss.clone() {
+                self.dispatch(msg);
+            }
+            return true;
+        }
         if self.active_popup.is_some() {
             match event.key {
                 Key::Escape => return self.dismiss_popup(),
@@ -358,7 +379,25 @@ impl<A: MakoApp> UiSession<A> {
     }
 
     /// Matches enabled menu accelerators from the open popup or the current frame.
+    fn handle_sheet_click(&mut self, point: Point) -> bool {
+        let outside = self
+            .resolved_tree()
+            .sheet
+            .as_ref()
+            .is_some_and(|sheet| !sheet.bounds.contains(point));
+        if !outside {
+            return false;
+        }
+        if let Some(msg) = self.sheet_dismiss.clone() {
+            self.dispatch(msg);
+        }
+        true
+    }
+
     fn menu_accelerator(&self, event: &KeyEvent) -> Option<A::Message> {
+        if self.resolved_tree().sheet.is_some() {
+            return None;
+        }
         if let Some(popup) = &self.active_popup
             && let Some(message) = popup.menu.accelerator(event)
         {

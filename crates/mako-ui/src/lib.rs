@@ -20,6 +20,8 @@ mod render_frame;
 mod resolved;
 mod runtime;
 mod scaffold;
+mod sheet;
+mod sheet_host;
 mod shortcut;
 mod slider;
 mod style;
@@ -42,6 +44,7 @@ pub use paint::{PaintCmd, PaintList, TextAlign, compute_dirty_rects};
 pub use popup_paint::{PopupAnim, build_animated_popup_paint_list, build_popup_paint_list};
 pub use resolved::{HitButton, MenuGeometry, ResolvedNode, ResolvedTree, resolve_popup};
 pub use runtime::{FrameOutput, UiSession};
+pub use sheet::Sheet;
 pub use slider::Slider;
 
 use mako_core::{ColorMode, Locale, QualityTier, Size, ThemeId};
@@ -98,6 +101,11 @@ pub trait MakoApp {
 
     /// Builds the declarative semantic element tree for the current state.
     fn view(&self, ctx: &ViewContext<'_>) -> Element<Self::Message>;
+
+    /// Optional modal sheet shown above the window content while it returns `Some`.
+    fn sheet(&self) -> Option<Sheet<Self::Message>> {
+        None
+    }
 
     /// Optional keyboard mapping from logical key events to app messages.
     fn on_key(&self, _event: KeyEvent) -> Option<Self::Message> {

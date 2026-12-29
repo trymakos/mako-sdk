@@ -276,5 +276,16 @@ The resize and native-dialog halves of B3c are now implemented; live manual veri
   `Seleção cancelada.`, and the process stayed alive. Selecting a file inside the live native
   dialog was not automated (DirectUI/foreground limits); that interactive path remains a
   manual check. Workspace: **100 tests pass**.
-- Still open for B4: first-class ScrollView/Table/Sheet, menu submenus, and the manual
+- **Modal Sheet:** `MakoApp::sheet()` returns an optional `Sheet` (width, content, dismiss
+  message). `sheet_host.rs` resolves a separate Popup card (18 px padding, 12 px gap), appends
+  a full-window dim backdrop plus translated card nodes after the normal frame, and records
+  `SheetGeometry`; `hit_button_full`, TextField/Slider hit tests, traffic lights and Tab/focus
+  traversal use only the sheet nodes while open. A click outside the card, Escape, or a sheet
+  button can dispatch the dismiss message; menu accelerators and background hover/scroll are
+  blocked, and the a11y snapshot exposes only sheet nodes. Headless tests cover initial focus
+  and Tab cycling, hidden background in a11y (background still painted under the backdrop),
+  Escape/backdrop/button dismissal, sheet actions and blocked background clicks; workspace:
+  **103 tests pass**. `Sheet` is not used by the Settings panes and has no live UIA evidence
+  yet; its a11y tree currently exposes the sheet's controls without a Dialog container role.
+- Still open for B4: first-class ScrollView/Table, menu submenus, and the manual
   checks recorded above.

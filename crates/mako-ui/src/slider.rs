@@ -88,7 +88,7 @@ struct SliderInfo<M> {
 impl<A: MakoApp> UiSession<A> {
     fn slider_info(&self, id: &str) -> Option<SliderInfo<A::Message>> {
         self.resolved_tree()
-            .nodes
+            .interactive_nodes()
             .iter()
             .find_map(|node| match &node.kind {
                 ResolvedKind::Slider {

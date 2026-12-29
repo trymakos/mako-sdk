@@ -10,6 +10,7 @@ use crate::layout::resolve_tree;
 use crate::paint::PaintList;
 use crate::popup_paint::build_popup_paint_list;
 use crate::resolved::{MenuGeometry, ResolvedTree, resolve_popup};
+use crate::sheet_host::attach_sheet;
 use crate::text_field::TextEditState;
 use crate::{MakoApp, ViewContext};
 
@@ -60,6 +61,7 @@ pub struct UiSession<A: MakoApp> {
     last_tree: Option<ResolvedTree<A::Message>>,
     pub(crate) last_paint: Option<PaintList>,
     pub(crate) pending_commands: Vec<Command>,
+    pub(crate) sheet_dismiss: Option<A::Message>,
 }
 
 impl<A: MakoApp> UiSession<A> {
@@ -96,6 +98,7 @@ impl<A: MakoApp> UiSession<A> {
             last_tree: None,
             last_paint: None,
             pending_commands: Vec::new(),
+            sheet_dismiss: None,
         };
         session.relayout();
         session.layout_initialized = true;
@@ -397,7 +400,7 @@ impl<A: MakoApp> UiSession<A> {
 
         let sb_t = self.anim.sidebar_t.value;
         let req = self.user_resized.then_some(self.window_size);
-        let tree = resolve_tree(
+        let mut tree = resolve_tree(
             &root,
             &self.theme,
             req,
@@ -405,6 +408,9 @@ impl<A: MakoApp> UiSession<A> {
             sb_t,
             self.min_size(),
         );
+        let sheet = self.app.sheet();
+        let sheet_dismiss = attach_sheet(&mut tree, sheet, &self.theme);
+        self.sheet_dismiss = sheet_dismiss;
         self.anim.clamp_scroll(tree.sidebar_max_scroll);
 
         // When sidebar_t is driving width, snap win_w directly to the spring-solved tree width so
@@ -416,6 +422,7 @@ impl<A: MakoApp> UiSession<A> {
         self.last_tree = Some(tree);
         self.sync_sidebar_pill();
         self.prune_focus();
+        self.enter_sheet_focus();
     }
 
     fn relayout_from_springs(&mut self) {
@@ -437,7 +444,7 @@ impl<A: MakoApp> UiSession<A> {
         }
         let sb_t = self.anim.sidebar_t.value;
         let req = self.user_resized.then_some(self.window_size);
-        let tree = resolve_tree(
+        let mut tree = resolve_tree(
             &root,
             &self.theme,
             req,
@@ -445,6 +452,9 @@ impl<A: MakoApp> UiSession<A> {
             sb_t,
             self.min_size(),
         );
+        let sheet = self.app.sheet();
+        let sheet_dismiss = attach_sheet(&mut tree, sheet, &self.theme);
+        self.sheet_dismiss = sheet_dismiss;
         self.anim.clamp_scroll(tree.sidebar_max_scroll);
         if self.anim.sidebar_t.is_moving() {
             self.anim.set_target_window_size(tree.window_size, true);
@@ -453,5 +463,6 @@ impl<A: MakoApp> UiSession<A> {
         self.last_tree = Some(tree);
         self.sync_sidebar_pill();
         self.prune_focus();
+        self.enter_sheet_focus();
     }
 }

@@ -1,4 +1,4 @@
-use mako_core::{ColorMode, Rect, Size};
+use mako_core::{Color, ColorMode, Rect, Size};
 use mako_glass::TrafficLightOrbKind;
 use mako_theme::{MaterialStyle, SurfaceRole, ThemeSpec};
 
@@ -128,6 +128,13 @@ pub(crate) fn build_paint_list<M: Clone>(
                     cmds.push(PaintCmd::PushClip(body));
                     clipped_body = true;
                 }
+            }
+            ResolvedKind::SheetBackdrop => {
+                cmds.push(PaintCmd::FillRoundedRect {
+                    rect,
+                    radius: 0.0,
+                    color: Color::rgba(0, 0, 0, 140),
+                });
             }
             ResolvedKind::Titlebar { title } => {
                 let tb = Rect::new(0.0, rect.y, live_size.width, rect.height);

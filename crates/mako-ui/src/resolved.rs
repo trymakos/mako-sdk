@@ -12,6 +12,7 @@ use crate::paint::TextAlign;
 #[derive(Debug, Clone)]
 pub enum ResolvedKind<M> {
     WindowBackdrop,
+    SheetBackdrop,
     Titlebar {
         title: String,
     },
@@ -102,6 +103,14 @@ pub struct MenuGeometry<M> {
     pub rows: Vec<(Rect, MenuItem<M>)>,
 }
 
+/// Placement of the modal sheet overlay appended above the normal frame.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SheetGeometry {
+    pub bounds: Rect,
+    /// First appended overlay node (the backdrop); normal content ends before it.
+    pub first_node: usize,
+}
+
 /// Complete resolved layout tree for a frame.
 #[derive(Debug, Clone)]
 pub struct ResolvedTree<M> {
@@ -117,6 +126,7 @@ pub struct ResolvedTree<M> {
     pub traffic_lights: [Rect; 3],
     pub nodes: Vec<ResolvedNode<M>>,
     pub context_menu: Option<ContextMenu<M>>,
+    pub sheet: Option<SheetGeometry>,
 }
 
 impl<M: Clone> ResolvedTree<M> {
@@ -131,6 +141,9 @@ impl<M: Clone> ResolvedTree<M> {
 
     /// Hit-tests the three macOS-style traffic-light controls.
     pub fn hit_traffic_light(&self, point: Point) -> Option<TrafficButton> {
+        if self.sheet.is_some() {
+            return None;
+        }
         let buttons = [
             TrafficButton::Close,
             TrafficButton::Minimize,
@@ -147,6 +160,9 @@ impl<M: Clone> ResolvedTree<M> {
         let body = Rect::new(0.0, 0.0, self.window_size.width, self.window_size.height);
         if !point_in_squircle(point, body, self.window_radius) {
             return HitZone::Transparent;
+        }
+        if self.sheet.is_some() {
+            return HitZone::Client;
         }
         if menu_open || self.hit_traffic_light(point).is_some() || self.hit_button(point).is_some()
         {
@@ -174,42 +190,53 @@ impl<M: Clone> ResolvedTree<M> {
 
     /// Hit-tests the topmost enabled interactive button containing `point`.
     pub fn hit_button_full(&self, point: Point) -> Option<HitButton<M>> {
-        self.nodes.iter().rev().find_map(|node| match &node.kind {
-            ResolvedKind::Button {
-                id,
-                disabled,
-                circular,
-                opens_menu,
-                on_press,
-                ..
-            } => {
-                if *disabled {
-                    return None;
+        self.interactive_nodes()
+            .iter()
+            .rev()
+            .find_map(|node| match &node.kind {
+                ResolvedKind::Button {
+                    id,
+                    disabled,
+                    circular,
+                    opens_menu,
+                    on_press,
+                    ..
+                } => {
+                    if *disabled {
+                        return None;
+                    }
+                    if node.in_sidebar_body
+                        && self.sidebar_viewport.is_some_and(|vp| !vp.contains(point))
+                    {
+                        return None;
+                    }
+                    let inside = if *circular {
+                        point_in_circle(point, node.rect)
+                    } else {
+                        node.rect.contains(point)
+                    };
+                    inside.then(|| HitButton {
+                        id: id.clone(),
+                        rect: node.rect,
+                        on_press: on_press.clone(),
+                        opens_menu: opens_menu.clone(),
+                    })
                 }
-                if node.in_sidebar_body
-                    && self.sidebar_viewport.is_some_and(|vp| !vp.contains(point))
-                {
-                    return None;
-                }
-                let inside = if *circular {
-                    point_in_circle(point, node.rect)
-                } else {
-                    node.rect.contains(point)
-                };
-                inside.then(|| HitButton {
-                    id: id.clone(),
-                    rect: node.rect,
-                    on_press: on_press.clone(),
-                    opens_menu: opens_menu.clone(),
-                })
-            }
-            _ => None,
-        })
+                _ => None,
+            })
     }
 
     /// Hit-tests the topmost enabled interactive button and returns `(id, on_press)`.
     pub fn hit_button(&self, point: Point) -> Option<(String, M)> {
         self.hit_button_full(point).map(|b| (b.id, b.on_press))
+    }
+
+    /// Nodes that can receive pointer input: the sheet overlay when one is open.
+    pub(crate) fn interactive_nodes(&self) -> &[ResolvedNode<M>] {
+        match &self.sheet {
+            Some(sheet) => &self.nodes[sheet.first_node..],
+            None => &self.nodes[..],
+        }
     }
 
     /// Returns every non-scrolling button that falls outside the current window bounds.
