@@ -36,15 +36,25 @@ impl<M> Element<M> {
             .into_element()
     }
 
-    /// A composite settings row: a growing label with a first-class switch.
-    pub fn toggle_row(id: &str, label: &str, on: bool, on_change: M) -> Element<M> {
+    /// A composite settings row: a growing label with a first-class switch and optional tooltip.
+    pub fn toggle_row(
+        id: &str,
+        label: &str,
+        on: bool,
+        on_change: M,
+        tooltip: Option<&str>,
+    ) -> Element<M> {
+        let mut switch = Element::switch(id, label, on, on_change);
+        if let Some(text) = tooltip {
+            switch = switch.tooltip(text);
+        }
         Element::hstack(vec![
             Label::new(label)
                 .id(format!("{id}-label"))
                 .font_size(13.0)
                 .style(LayoutStyle::default().grow(1.0))
                 .into_element(),
-            Element::switch(id, label, on, on_change).into_element(),
+            switch.into_element(),
         ])
         .id(format!("{id}-row"))
         .style(LayoutStyle::default().gap(10.0).align(Align::Center))

@@ -297,6 +297,13 @@ fn build_update(snapshot: &A11ySnapshot, scale: f32, shadow_margin: f32) -> Tree
             ak_node.set_max_numeric_value(numeric.max);
             ak_node.set_numeric_value_step(numeric.step);
         }
+        if let Some((_, description)) = snapshot
+            .descriptions
+            .iter()
+            .find(|(id, _)| *id == node.node_id)
+        {
+            ak_node.set_description(description.as_str());
+        }
         ak_node.set_bounds(bounds_for(node, snapshot.window_size, scale, shadow_margin));
         if !node.children.is_empty() {
             ak_node.set_children(

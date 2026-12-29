@@ -12,6 +12,7 @@ use crate::slider::paint_slider;
 use crate::switch::paint_switch;
 use crate::text_field::FieldEditView;
 use crate::text_field_paint::paint_text_field;
+use crate::tooltip::paint_tooltip;
 
 pub(crate) struct InteractionState<'a, M> {
     pub active_window: bool,
@@ -74,6 +75,7 @@ pub(crate) fn build_paint_list<M: Clone>(
     let mut clipped_body = false;
     let mut clipped_sidebar = false;
     let mut drew_sidebar_pill = false;
+    let mut pending_tooltip: Option<(String, Rect)> = None;
 
     for node in &tree.nodes {
         let is_top_left_chrome = !node.in_sidebar_body
@@ -236,6 +238,7 @@ pub(crate) fn build_paint_list<M: Clone>(
                 icon,
                 role,
                 toggle,
+                tooltip,
                 font_size,
                 font_weight,
                 text_align,
@@ -291,6 +294,12 @@ pub(crate) fn build_paint_list<M: Clone>(
                         color: p.accent,
                     });
                 }
+                if let Some(text) = tooltip
+                    && (state.hovered_button == Some(id.as_str())
+                        || state.focused_button == Some(id.as_str()))
+                {
+                    pending_tooltip = Some((text.clone(), rect));
+                }
             }
             ResolvedKind::TextField {
                 id,
@@ -307,6 +316,7 @@ pub(crate) fn build_paint_list<M: Clone>(
                 value,
                 min,
                 max,
+                tooltip,
                 ..
             } => {
                 paint_slider(
@@ -318,6 +328,11 @@ pub(crate) fn build_paint_list<M: Clone>(
                     state.focused_button == Some(id.as_str()),
                     theme,
                 );
+                if let Some(text) = tooltip
+                    && state.focused_button == Some(id.as_str())
+                {
+                    pending_tooltip = Some((text.clone(), rect));
+                }
             }
             ResolvedKind::Label {
                 text,
@@ -391,6 +406,10 @@ pub(crate) fn build_paint_list<M: Clone>(
             false,
             &mut cmds,
         );
+    }
+
+    if let Some((text, anchor)) = pending_tooltip {
+        paint_tooltip(&mut cmds, anchor, &text, live_size, theme);
     }
 
     PaintList {

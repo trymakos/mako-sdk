@@ -138,6 +138,7 @@ impl<M: Clone> TreeBuilder<M> {
                         role: btn.role,
                         toggle: btn.toggle,
                         choice: btn.choice,
+                        tooltip: btn.tooltip.clone(),
                         font_size: btn.font_size,
                         font_weight: btn.font_weight,
                         text_align: btn.text_align,
@@ -194,6 +195,7 @@ impl<M: Clone> TreeBuilder<M> {
                     ResolvedKind::Slider {
                         id: slider.id.clone(),
                         label: slider.label.clone(),
+                        tooltip: slider.tooltip.clone(),
                         value: slider.value,
                         min: slider.min,
                         max: slider.max,

@@ -226,6 +226,16 @@ The resize and native-dialog halves of B3c are now implemented; live manual veri
   (`Golden Gate` True / `macOS 10` False), Color (`Escuro` True / `Claro` False), Quality
   (`Alta` False / `Equilibrada` True / `Leve` False); `Select(macOS 10)` flipped only the Theme
   pair and the process stayed alive. Workspace: **87 tests pass**.
-- Still open for B4: first-class ScrollView/List/Table/Sheet/Tooltip,
+- **Tooltips:** `Button` and `Slider` accept `.tooltip(text)`. The overlay is painted above
+  other content on hover/focus for buttons and switches (focus only for sliders), clamped inside
+  the window; `A11ySnapshot.descriptions` carries the text and the Windows adapter maps it to
+  AccessKit `description` (`UIA_FullDescriptionPropertyId`). The Settings validator attaches
+  EN/PT tooltips to the two General switches and the Dock icon size slider. Headless test covers
+  hover, hover-leave and focus plus the description map; workspace: **88 tests pass**.
+  **Live caveat:** the legacy .NET `UIAutomationClient` used here exposes `HelpText` (which
+  AccessKit maps from `placeholder`, not `description`) and has no `FullDescription` property,
+  so the live FullDescription text was not read; visual overlay was not screenshot-verified
+  (CUA unavailable).
+- Still open for B4: first-class ScrollView/List/Table/Sheet,
   menu submenus/accelerators, scaffold `inspector`/`status_bar`, and the manual checks recorded
   above.

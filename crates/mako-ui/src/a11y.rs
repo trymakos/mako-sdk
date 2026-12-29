@@ -80,6 +80,8 @@ pub struct A11ySnapshot {
     pub numeric_ranges: Vec<(u64, A11yNumeric)>,
     /// On/off state for switch nodes, keyed by node id.
     pub toggles: Vec<(u64, bool)>,
+    /// Accessible descriptions (tooltips) for controls, keyed by node id.
+    pub descriptions: Vec<(u64, String)>,
 }
 
 fn fnv1a(text: &str) -> u64 {
@@ -158,6 +160,7 @@ pub(crate) fn build_snapshot<M: Clone>(
     let mut seen = HashSet::new();
     let mut numeric_ranges = Vec::new();
     let mut toggles = Vec::new();
+    let mut descriptions = Vec::new();
 
     for (index, node) in tree.nodes.iter().enumerate() {
         match &node.kind {
@@ -169,6 +172,7 @@ pub(crate) fn build_snapshot<M: Clone>(
                 role,
                 toggle,
                 choice,
+                tooltip,
                 selected,
                 disabled,
                 opens_menu,
@@ -180,6 +184,9 @@ pub(crate) fn build_snapshot<M: Clone>(
                 let node_id = button_node_id(id);
                 if !seen.insert(node_id) {
                     continue;
+                }
+                if let Some(text) = tooltip {
+                    descriptions.push((node_id, text.clone()));
                 }
                 let actions = if *disabled {
                     Vec::new()
@@ -274,6 +281,7 @@ pub(crate) fn build_snapshot<M: Clone>(
                 min,
                 max,
                 step,
+                tooltip,
                 ..
             } => {
                 if !laid_out(node) || !visible(node, tree) {
@@ -282,6 +290,9 @@ pub(crate) fn build_snapshot<M: Clone>(
                 let node_id = slider_node_id(id);
                 if !seen.insert(node_id) {
                     continue;
+                }
+                if let Some(text) = tooltip {
+                    descriptions.push((node_id, text.clone()));
                 }
                 nodes.push(A11yNode {
                     node_id,
@@ -377,6 +388,7 @@ pub(crate) fn build_snapshot<M: Clone>(
         nodes: all,
         numeric_ranges,
         toggles,
+        descriptions,
     }
 }
 

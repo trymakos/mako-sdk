@@ -187,12 +187,14 @@ impl SettingsGateApp {
                     s.login_label,
                     self.state.launch_at_login,
                     Msg::ToggleLogin,
+                    Some(s.tooltip_login),
                 ),
                 Element::toggle_row(
                     "toggle-admin",
                     s.admin_label,
                     self.state.run_as_admin,
                     Msg::ToggleAdmin,
+                    Some(s.tooltip_admin),
                 ),
                 Element::divider(),
                 note,
@@ -269,6 +271,7 @@ impl SettingsGateApp {
             Msg::DockIconSize,
         )
         .style(LayoutStyle::default().width(220.0).height(26.0))
+        .tooltip(s.tooltip_dock_icon_size)
         .into_element();
 
         self.pane(

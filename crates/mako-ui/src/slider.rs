@@ -17,6 +17,7 @@ pub(crate) const KNOB_RADIUS: f32 = 7.0;
 pub struct Slider<M> {
     pub id: String,
     pub label: String,
+    pub tooltip: Option<String>,
     pub value: f32,
     pub min: f32,
     pub max: f32,
@@ -38,6 +39,7 @@ impl<M> Element<M> {
         Slider {
             id: id.into(),
             label: label.into(),
+            tooltip: None,
             value,
             min,
             max,

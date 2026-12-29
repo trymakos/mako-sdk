@@ -102,6 +102,8 @@ pub struct Button<M> {
     pub toggle: Option<bool>,
     /// When present, this button is a segmented-control choice with this selected state.
     pub choice: Option<bool>,
+    /// Optional help text shown on hover/focus and exposed as an accessibility description.
+    pub tooltip: Option<String>,
     pub font_size: f32,
     pub font_weight: FontWeight,
     pub text_align: TextAlign,
@@ -212,6 +214,7 @@ impl<M> Element<M> {
             role: ButtonRole::Secondary,
             toggle: None,
             choice: None,
+            tooltip: None,
             font_size: 16.0,
             font_weight: FontWeight::Regular,
             text_align: TextAlign::Center,

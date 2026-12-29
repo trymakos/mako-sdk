@@ -25,6 +25,9 @@ pub struct Strings {
     pub quality_balanced: &'static str,
     pub quality_lite: &'static str,
     pub dock_icon_size_label: &'static str,
+    pub tooltip_login: &'static str,
+    pub tooltip_admin: &'static str,
+    pub tooltip_dock_icon_size: &'static str,
 }
 
 pub const EN_US: Strings = Strings {
@@ -50,6 +53,9 @@ pub const EN_US: Strings = Strings {
     quality_balanced: "Balanced",
     quality_lite: "Lite",
     dock_icon_size_label: "Dock icon size",
+    tooltip_login: "Start Mako automatically when you sign in.",
+    tooltip_admin: "Run Mako with administrator rights.",
+    tooltip_dock_icon_size: "Choose the icon size used by the Dock.",
 };
 
 pub const PT_BR: Strings = Strings {
@@ -75,6 +81,9 @@ pub const PT_BR: Strings = Strings {
     quality_balanced: "Equilibrada",
     quality_lite: "Leve",
     dock_icon_size_label: "Tamanho dos ícones do Dock",
+    tooltip_login: "Inicia o Mako automaticamente ao entrar no Windows.",
+    tooltip_admin: "Executa o Mako com direitos de administrador.",
+    tooltip_dock_icon_size: "Escolhe o tamanho dos ícones usado pelo Dock.",
 };
 
 pub const fn strings(locale: Locale) -> &'static Strings {

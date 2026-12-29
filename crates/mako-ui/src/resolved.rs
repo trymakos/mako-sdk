@@ -28,6 +28,7 @@ pub enum ResolvedKind<M> {
         role: ButtonRole,
         toggle: Option<bool>,
         choice: Option<bool>,
+        tooltip: Option<String>,
         font_size: f32,
         font_weight: FontWeight,
         text_align: TextAlign,
@@ -48,6 +49,7 @@ pub enum ResolvedKind<M> {
     Slider {
         id: String,
         label: String,
+        tooltip: Option<String>,
         value: f32,
         min: f32,
         max: f32,
