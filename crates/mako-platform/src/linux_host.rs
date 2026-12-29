@@ -82,6 +82,7 @@ impl<A: MakoApp> LinuxHost<A> {
                     self.surface_needs_present = true;
                 }
                 Command::Quit => event_loop.exit(),
+                Command::FileDialog(_) => {}
                 Command::SetTheme(_) | Command::SetColorMode(_) | Command::SetQuality(_) => {}
             }
         }

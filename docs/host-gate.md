@@ -138,17 +138,18 @@ B3a's code is now in the SDK. **The gate verdict does not change yet**: B3b (tex
 - IME/text input and resize/dialogs are B3b/B3c and are untouched so far.
 - The calculator still pins `v0.2.0`; no new SDK tag was cut.
 
-## B3c resize implementation (2026-12-29, dialogs still pending)
+## B3c implementation (2026-12-29; manual verification pending)
 
-The **resize** half of B3c is now implemented; native file dialogs are not.
+The resize and native-dialog halves of B3c are now implemented; live manual verification is still open.
 
 - **App/layout policy:** `MakoApp::resizable()` defaults to `false`; `MakoApp::min_size()` defaults to 240×160 DIPs. `SettingsGateApp` opts in at 600×260 DIPs. A user-requested size is clamped to the app minimum instead of the preferred content size, and `UiSession` keeps `user_resized` across `dispatch` and theme changes.
 - **Windows host:** `WS_THICKFRAME` is added only for resizable apps. `WM_NCCALCSIZE` is handled before the `GWLP_USERDATA` early-return — otherwise the class-creation call fell through to `DefWindowProc` and left a 7 px invisible frame (observed and fixed). A 6-DIP edge/corner hit test runs inside the rounded silhouette; `WM_GETMINMAXINFO` converts the app minimum plus shadow margin and DPI; `WM_ENTERSIZEMOVE`/`WM_EXITSIZEMOVE` gate user resizing; `WM_SIZE` converts client pixels to body DIPs, updates the session and presents synchronously with a reentrancy guard. Work-area clamping and right-edge anchoring are disabled while the user owns the size.
 - **Tests:** workspace **67 tests pass**; new tests cover layout min/persistence (3), Win32 hit-test/min-size/client-size conversion (3), plus the existing accessibility and idle sets.
 - **Scripted host probe** (release `mako-settings-validator.exe`, Windows 11, 96 DPI): `WS_THICKFRAME` present; client rect equals window rect (668×313); `WM_NCHITTEST` gives left=10, right=11, top=12, bottom=15, centre=1; `WM_ENTERSIZEMOVE` + grow to 748×353 stays 748×353; a 100×100 request clamps to 640×300 (600×260 body + 40 shadow); after a UIA Invoke the toggle changed to `Ativado` and the size remained 640×300; the process stayed alive.
+- **Native dialogs:** `Command::FileDialog(FileDialogRequest)` now expresses open/save, filter rows and an optional suggested save name. `MakoApp::on_file_result(id, Option<String>)` receives the result (`None` = cancelled), and `UiSession::handle_file_result` dispatches the app message. On Windows, `win_dialogs::show` calls `GetOpenFileNameW`/`GetSaveFileNameW` with the owner HWND, explorer/path/no-change-dir flags plus file-must-exist or overwrite-prompt, wide buffers and double-null filter lists. The host runs it from `drain_commands` with no `RefCell` borrow held. Linux currently ignores dialog requests (B3d). Tests: two command/result/cancel tests (`mako-test/tests/file_dialog.rs`) and two Win32 filter/title helper tests; workspace **71 tests**.
 
 ### Still open for B3c
 
 - **Physical mouse drag/visual check:** only the scripted `WM_ENTERSIZEMOVE`/`SetWindowPos` path was exercised, not a real modal drag; corner drags at 100/125/150/200% DPI and DWM frame/double-shadow are unverified. CUA approval timed out, so no screenshot/manual drag was taken. A foreground human check is required before calling B3c closed.
-- **Native dialogs:** the `GetOpenFileNameW`/`GetSaveFileNameW` command API and host routing are not implemented yet.
+- **Native dialogs:** the API/command path is implemented and tested headlessly, but a real interactive open/cancel (owner HWND, focus, error path) was not run; CUA was unavailable. Manual check pending.
 - The gate remains **NO-GO** for rich-app migration until B3b, dialogs and the manual checks are complete.

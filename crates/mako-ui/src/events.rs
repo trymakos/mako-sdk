@@ -166,6 +166,70 @@ pub enum TrafficGlyph {
     Minimize,
 }
 
+/// One filter row shown by a native file dialog.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FileFilter {
+    pub name: String,
+    pub pattern: String,
+}
+
+impl FileFilter {
+    pub fn new(name: impl Into<String>, pattern: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            pattern: pattern.into(),
+        }
+    }
+}
+
+/// Whether the host should present an open or a save dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FileDialogMode {
+    Open,
+    Save,
+}
+
+/// Request for a native file dialog; the result arrives through `MakoApp::on_file_result`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileDialogRequest {
+    pub id: String,
+    pub mode: FileDialogMode,
+    pub title: String,
+    pub filters: Vec<FileFilter>,
+    pub suggested_name: Option<String>,
+}
+
+impl FileDialogRequest {
+    pub fn open(id: impl Into<String>, title: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            mode: FileDialogMode::Open,
+            title: title.into(),
+            filters: Vec::new(),
+            suggested_name: None,
+        }
+    }
+
+    pub fn save(
+        id: impl Into<String>,
+        title: impl Into<String>,
+        suggested_name: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            mode: FileDialogMode::Save,
+            title: title.into(),
+            filters: Vec::new(),
+            suggested_name: Some(suggested_name.into()),
+        }
+    }
+
+    pub fn filter(mut self, name: impl Into<String>, pattern: impl Into<String>) -> Self {
+        self.filters.push(FileFilter::new(name, pattern));
+        self
+    }
+}
+
 /// Side-effect commands returned by `MakoApp::update`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -174,6 +238,7 @@ pub enum Command {
     SetTheme(ThemeId),
     SetColorMode(ColorMode),
     SetQuality(QualityTier),
+    FileDialog(FileDialogRequest),
     Minimize,
     Quit,
 }

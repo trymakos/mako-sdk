@@ -219,6 +219,15 @@ impl<A: MakoApp> UiSession<A> {
         false
     }
 
+    /// Delivers a native file-dialog result to the app. `None` path means cancelled.
+    pub fn handle_file_result(&mut self, id: &str, path: Option<String>) -> bool {
+        if let Some(msg) = self.app.on_file_result(id, path) {
+            self.dispatch(msg);
+            return true;
+        }
+        false
+    }
+
     fn step_popup_focus(&mut self, delta: isize) -> bool {
         let Some(popup) = &self.active_popup else {
             return false;

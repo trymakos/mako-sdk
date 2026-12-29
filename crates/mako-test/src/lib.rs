@@ -216,6 +216,10 @@ impl<A: MakoApp> TestHarness<A> {
         let _ = self.session.handle_paste(text.into());
     }
 
+    pub fn handle_file_result(&mut self, id: &str, path: Option<String>) -> bool {
+        self.session.handle_file_result(id, path)
+    }
+
     pub fn render(&mut self) -> FrameOutput {
         self.session.render_frame()
     }

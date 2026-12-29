@@ -24,8 +24,8 @@ pub use element::{
     WindowScaffold,
 };
 pub use events::{
-    Command, ContextMenu, FontWeight, HitZone, IconKind, Key, KeyEvent, MenuItem, Modifiers,
-    PopupAnchor, TrafficButton, TrafficGlyph,
+    Command, ContextMenu, FileDialogMode, FileDialogRequest, FileFilter, FontWeight, HitZone,
+    IconKind, Key, KeyEvent, MenuItem, Modifiers, PopupAnchor, TrafficButton, TrafficGlyph,
 };
 pub use paint::{PaintCmd, PaintList, TextAlign, compute_dirty_rects};
 pub use popup_paint::{PopupAnim, build_animated_popup_paint_list, build_popup_paint_list};
@@ -94,6 +94,11 @@ pub trait MakoApp {
 
     /// Optional paste handler invoked after `Command::RequestPaste` resolves.
     fn on_paste(&self, _text: String) -> Option<Self::Message> {
+        None
+    }
+
+    /// Optional callback for a `Command::FileDialog` result; `None` means the dialog was cancelled.
+    fn on_file_result(&self, _id: &str, _path: Option<String>) -> Option<Self::Message> {
         None
     }
 }

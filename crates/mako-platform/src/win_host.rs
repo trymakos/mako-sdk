@@ -245,6 +245,13 @@ fn drain_commands<A: MakoApp>(cell: &RefCell<WinHostState<A>>) {
                     }
                 }
             }
+            Command::FileDialog(request) => {
+                let result = crate::win_dialogs::show(hwnd, &request);
+                let mut state = cell.borrow_mut();
+                if state.session.handle_file_result(&request.id, result) {
+                    state.needs_present = true;
+                }
+            }
             Command::Minimize => {
                 // SAFETY: Minimizes our own top-level HWND with no `RefMut` held.
                 unsafe {

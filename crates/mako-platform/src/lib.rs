@@ -8,6 +8,8 @@ mod win_a11y;
 #[cfg(windows)]
 mod win_clock;
 #[cfg(windows)]
+mod win_dialogs;
+#[cfg(windows)]
 mod win_dib;
 #[cfg(windows)]
 mod win_host;
