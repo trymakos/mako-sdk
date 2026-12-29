@@ -313,7 +313,10 @@ The resize and native-dialog halves of B3c are now implemented; live manual veri
   groups them under a synthetic `Role::Table` node with one `Role::Row` per data row (cells
   are removed from the window root, rows live under the table); Windows maps
   Table/Row/Cell/ColumnHeader. Headless tests cover roles and nested grouping, shared column
-  geometry and painted cell text; workspace: **109 tests pass**. The Table is read-only: no
-  row selection, sorting or editing, and it has no live UIA example. ScrollView remains open.
+  geometry and painted cell text; workspace: **109 tests pass**. Live UIA (`examples/table_gate`):
+  one `ControlType.Table` with 4 children and 8 `DataItem` nodes carrying the header names
+  (`Name`, `Value`) and cell values (`Alpha`, `1`, `Beta`, `2`); the Table exposes no UIA
+  Table/Grid pattern (structure only); process alive. The Table is read-only: no row selection,
+  sorting or editing. ScrollView remains open.
 - Still open for B4: first-class ScrollView, and the manual
   checks recorded above.

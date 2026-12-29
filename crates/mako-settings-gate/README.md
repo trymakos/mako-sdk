@@ -8,11 +8,12 @@ Run it with:
 cargo run -p mako-settings-gate
 ```
 
-The live `List` and `Sheet` validator examples are separate:
+The live `List`, `Sheet` and `Table` validator examples are separate:
 
 ```powershell
 cargo run -p mako-settings-gate --example list_gate
 cargo run -p mako-settings-gate --example sheet_gate
+cargo run -p mako-settings-gate --example table_gate
 ```
 
 What it proves today:
@@ -30,7 +31,7 @@ What it proves today:
 - Menu accelerators: shortcuts on `MenuItem::action(...).shortcut(...)` (`Ctrl+N`, `Ctrl+Shift+S`, `Del`, `⌘K`) dispatch actions from the window/button menus, open or closed, without stealing Ctrl+A/C/V/X from a focused text field.
 - Menu submenus: `MenuItem::submenu(id, label, items)` with chevron rows; hover or Right opens, Left/Escape closes the submenu first, Enter selects; menus containing submenus render inline and clamped to the window even on Windows. One level; verified headlessly (**107 tests**). Menus are not in the a11y tree.
 - Semantic `List` (`Element::list`): selectable rows with Up/Down/Home/End, pointer/Tab focus and a `List`/`ListItem` accessibility tree; verified headlessly and live through `examples/list_gate` (UIA `List`/`ListItem` + `SelectionItemPattern`, `Select` and focus+arrow). It is not yet used by the Settings panes.
-- Read-only semantic `Table` via `Element::table(id, columns, rows)`: aligned label cells with a header row; a11y exposes `Table` → `ColumnHeader`/`Row` → `Cell`; verified headlessly (**109 tests**). No row selection, sorting or editing, and no live UIA example yet.
+- Read-only semantic `Table` via `Element::table(id, columns, rows)`: aligned label cells with a header row; a11y exposes `Table` → `ColumnHeader`/`Row` → `Cell`; verified headlessly (**109 tests**) and live through `examples/table_gate` (UIA one `Table` with 4 children and 8 `DataItem`s for headers/rows/cells; structure only, no UIA Table/Grid pattern). No row selection, sorting or editing.
 - Modal `Sheet` via `MakoApp::sheet(ctx)`: centered Popup card plus dim backdrop; focus enters the sheet and Tab stays inside, background is hidden from a11y and pointer input, and Escape, a backdrop click or the sheet's dismiss message closes it. Verified headlessly and live through `examples/sheet_gate` (UIA Dialog window, sheet-only controls, action, close/reopen and Escape), and used by the Settings **About** button: live UIA shows only `Fechar` + one dialog + title/body while open, with Close and Escape restoring the background.
 - The app opts into free user resizing (`resizable`/`min_size`).
 - Native file dialog from General (`Choose file…`): issues `Command::FileDialog` (open, `*.txt` filter); success and cancel update the selected-file label. Headless test covers the command and both results; live UIA opens the native dialog and cancels it (label reads “Seleção cancelada.”).
