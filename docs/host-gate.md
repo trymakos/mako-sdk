@@ -134,7 +134,7 @@ B3a's code is now in the SDK. **The gate verdict does not change yet**: B3b (tex
 ### Still open for B3a/B3
 
 - The live `Focus`/`SetFocus` check could not be completed in the automated smoke: the test window could not take foreground from the browser window (`SetForegroundWindow` returned `false`); the headless Focus action passes. A user-driven Narrator/Inspect pass on a foreground window is still required.
-- `ListRow` sidebar rows (Settings navigation) are deliberately absent from the tree, so pane navigation is not yet screen-reader accessible; designing that role belongs with the B4 control set.
+- `ListRow` sidebar rows were deliberately absent at B3a; B4 now exposes them as `Role::Tab` with a selected state (see B4 progress below).
 - IME/text input and resize/dialogs are B3b/B3c and are untouched so far.
 - The calculator still pins `v0.2.0`; no new SDK tag was cut.
 
@@ -187,3 +187,20 @@ The resize and native-dialog halves of B3c are now implemented; live manual veri
 - **Physical mouse drag/visual check:** only the scripted `WM_ENTERSIZEMOVE`/`SetWindowPos` path was exercised, not a real modal drag; corner drags at 100/125/150/200% DPI and DWM frame/double-shadow are unverified. CUA approval timed out, so no screenshot/manual drag was taken. A foreground human check is required before calling B3c closed.
 - **Native dialogs:** the API/command path is implemented and tested headlessly, but a real interactive open/cancel (owner HWND, focus, error path) was not run; CUA was unavailable. Manual check pending.
 - The gate remains **NO-GO** for rich-app migration until B3b, dialogs and the manual checks are complete.
+
+## B4 progress — accessible sidebar tabs (2026-12-29)
+
+- `ButtonRole::ListRow` buttons are now exposed as `A11yRole::Tab` / `Role::Tab` with a selected
+  state instead of being omitted. `Tab`/`Shift+Tab` includes them, `Enter`/`Space` activates them,
+  and UIA `SelectionItemPattern.Select` (which AccessKit maps to `Action::Click`) switches panes.
+  Menu-opening buttons, traffic lights and popups remain unexposed.
+- Headless coverage was updated: the Tab cycle includes the row, and the Settings validator test
+  verifies `Geral`/`Aparência` selected flags plus a UIA-style click switching `General` to
+  `Appearance`. Workspace: **80 tests pass**, `fmt` and `clippy -D warnings` clean.
+- Live UIA (release `mako-settings-validator.exe`, OS locale pt-BR): the tree shows `TabItem`
+  `Geral` (`selected=True`) and `Aparência` (`selected=False`), both with
+  `SelectionItemPattern`. Calling `Select` on `Aparência` made `Geral=False` and `Aparência=True`
+  and replaced the pane texts with `Tema`, `Cor`, `Qualidade`; the process stayed alive.
+- Still open for B4: first-class Toggle/Slider/SegmentedControl/ScrollView/List/Table/Sheet/Tooltip,
+  menu submenus/accelerators, scaffold `inspector`/`status_bar`, and the manual checks recorded
+  above.

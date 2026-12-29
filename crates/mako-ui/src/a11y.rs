@@ -22,6 +22,7 @@ pub enum A11yRole {
     Window,
     Label,
     Button,
+    Tab,
     TextInput,
     TextRun,
 }
@@ -47,6 +48,7 @@ pub struct A11yNode {
     pub disabled: bool,
     pub actions: Vec<A11yAction>,
     pub children: Vec<u64>,
+    pub selected: bool,
     pub character_lengths: Vec<u8>,
     pub selection: Option<(usize, usize)>,
 }
@@ -104,13 +106,8 @@ fn visible<M>(node: &ResolvedNode<M>, tree: &ResolvedTree<M>) -> bool {
     node.rect.bottom() >= vp.y - 2.0 && node.rect.y <= vp.bottom() + 2.0
 }
 
-fn button_is_exposed<M>(
-    node: &ResolvedNode<M>,
-    tree: &ResolvedTree<M>,
-    role: ButtonRole,
-    opens_menu: bool,
-) -> bool {
-    role != ButtonRole::ListRow && !opens_menu && laid_out(node) && visible(node, tree)
+fn button_is_exposed<M>(node: &ResolvedNode<M>, tree: &ResolvedTree<M>, opens_menu: bool) -> bool {
+    !opens_menu && laid_out(node) && visible(node, tree)
 }
 
 fn button_accessible_name(label: &str, sublabel: Option<&str>, left_tag: Option<&str>) -> String {
@@ -146,11 +143,12 @@ pub(crate) fn build_snapshot<M: Clone>(
                 sublabel,
                 left_tag,
                 role,
+                selected,
                 disabled,
                 opens_menu,
                 ..
             } => {
-                if !button_is_exposed(node, tree, *role, opens_menu.is_some()) {
+                if !button_is_exposed(node, tree, opens_menu.is_some()) {
                     continue;
                 }
                 let node_id = button_node_id(id);
@@ -164,13 +162,18 @@ pub(crate) fn build_snapshot<M: Clone>(
                 };
                 nodes.push(A11yNode {
                     node_id,
-                    role: A11yRole::Button,
+                    role: if *role == ButtonRole::ListRow {
+                        A11yRole::Tab
+                    } else {
+                        A11yRole::Button
+                    },
                     label: button_accessible_name(label, sublabel.as_deref(), left_tag.as_deref()),
                     value: None,
                     bounds: node.rect,
                     disabled: *disabled,
                     actions,
                     children: Vec::new(),
+                    selected: *selected,
                     character_lengths: Vec::new(),
                     selection: None,
                 });
@@ -212,6 +215,7 @@ pub(crate) fn build_snapshot<M: Clone>(
                         A11yAction::SetTextSelection,
                     ],
                     children: vec![run_id],
+                    selected: false,
                     character_lengths: Vec::new(),
                     selection,
                 });
@@ -224,6 +228,7 @@ pub(crate) fn build_snapshot<M: Clone>(
                     disabled: false,
                     actions: Vec::new(),
                     children: Vec::new(),
+                    selected: false,
                     character_lengths: lengths,
                     selection: None,
                 });
@@ -246,6 +251,7 @@ pub(crate) fn build_snapshot<M: Clone>(
                     disabled: false,
                     actions: Vec::new(),
                     children: Vec::new(),
+                    selected: false,
                     character_lengths: Vec::new(),
                     selection: None,
                 });
@@ -265,6 +271,7 @@ pub(crate) fn build_snapshot<M: Clone>(
         disabled: false,
         actions: Vec::new(),
         children: children.clone(),
+        selected: false,
         character_lengths: Vec::new(),
         selection: None,
     };
@@ -313,12 +320,11 @@ impl<A: MakoApp> UiSession<A> {
             let id = match &node.kind {
                 ResolvedKind::Button {
                     id,
-                    role,
                     disabled,
                     opens_menu,
                     ..
                 } => {
-                    if *disabled || !button_is_exposed(node, tree, *role, opens_menu.is_some()) {
+                    if *disabled || !button_is_exposed(node, tree, opens_menu.is_some()) {
                         continue;
                     }
                     id
@@ -374,7 +380,6 @@ impl<A: MakoApp> UiSession<A> {
         let message = self.resolved_tree().nodes.iter().find_map(|node| {
             let ResolvedKind::Button {
                 id,
-                role,
                 disabled,
                 opens_menu,
                 on_press,
@@ -386,7 +391,6 @@ impl<A: MakoApp> UiSession<A> {
             if id != &focus
                 || *disabled
                 || opens_menu.is_some()
-                || *role == ButtonRole::ListRow
                 || !visible(node, self.resolved_tree())
             {
                 return None;
@@ -405,7 +409,6 @@ impl<A: MakoApp> UiSession<A> {
         let target = self.resolved_tree().nodes.iter().find_map(|node| {
             let ResolvedKind::Button {
                 id,
-                role,
                 disabled,
                 opens_menu,
                 on_press,
@@ -417,7 +420,6 @@ impl<A: MakoApp> UiSession<A> {
             (button_node_id(id) == node_id
                 && !*disabled
                 && opens_menu.is_none()
-                && *role != ButtonRole::ListRow
                 && visible(node, self.resolved_tree()))
             .then(|| (id.clone(), on_press.clone()))
         });

@@ -1,7 +1,7 @@
 use mako_core::{ColorMode, Point, QualityTier, ThemeId};
 use mako_settings_gate::app::{Section, SettingsGateApp};
 use mako_test::TestHarness;
-use mako_ui::{A11yRole, Key, Modifiers};
+use mako_ui::{A11yAction, A11yRole, Key, Modifiers};
 
 #[test]
 fn appearance_controls_apply_live_and_do_not_clip() {
@@ -89,4 +89,38 @@ fn general_display_name_accepts_keyboard_input_and_is_accessible() {
         .expect("display-name text input");
     assert_eq!(input.value.as_deref(), Some("Mako"));
     assert_eq!(input.selection, Some((4, 4)));
+}
+
+#[test]
+fn sidebar_tabs_expose_selection_and_activate_via_a11y_click() {
+    let mut harness = TestHarness::new(SettingsGateApp::default());
+    let snapshot = harness.accessibility_snapshot();
+    let general = snapshot
+        .nodes
+        .iter()
+        .find(|node| node.role == A11yRole::Tab && node.label == "General")
+        .expect("General tab");
+    let appearance = snapshot
+        .nodes
+        .iter()
+        .find(|node| node.role == A11yRole::Tab && node.label == "Appearance")
+        .expect("Appearance tab");
+    assert!(general.selected);
+    assert!(!appearance.selected);
+
+    assert!(harness.perform_a11y_action(appearance.node_id, A11yAction::Click));
+    assert_eq!(harness.app().section(), Section::Appearance);
+    let snapshot = harness.accessibility_snapshot();
+    let general = snapshot
+        .nodes
+        .iter()
+        .find(|node| node.role == A11yRole::Tab && node.label == "General")
+        .expect("General tab");
+    let appearance = snapshot
+        .nodes
+        .iter()
+        .find(|node| node.role == A11yRole::Tab && node.label == "Appearance")
+        .expect("Appearance tab");
+    assert!(!general.selected);
+    assert!(appearance.selected);
 }

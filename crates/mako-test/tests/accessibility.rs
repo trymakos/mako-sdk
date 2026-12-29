@@ -109,8 +109,14 @@ fn snapshot_exposes_window_labels_and_buttons_with_stable_ids() {
     assert!(disabled.disabled);
     assert!(disabled.actions.is_empty());
 
+    let row = snap
+        .nodes
+        .iter()
+        .find(|node| node.label == "Row")
+        .expect("sidebar ListRow is exposed as a Tab");
+    assert_eq!(row.role, A11yRole::Tab);
+    assert!(!row.selected);
     assert!(!snap.nodes.iter().any(|node| node.label == "Menu"));
-    assert!(!snap.nodes.iter().any(|node| node.label == "Row"));
 
     let again = harness.accessibility_snapshot();
     assert_eq!(snap, again, "snapshot ids and order must be stable");
@@ -134,6 +140,8 @@ fn tab_cycles_focus_and_paints_a_focus_ring() {
 
     harness.press_key(Key::Tab, none);
     assert_eq!(harness.focus_id(), Some("btn-beta"));
+    harness.press_key(Key::Tab, none);
+    assert_eq!(harness.focus_id(), Some("btn-row"));
     harness.press_key(Key::Tab, none);
     assert_eq!(harness.focus_id(), Some("btn-remove"));
     harness.press_key(Key::Tab, none);

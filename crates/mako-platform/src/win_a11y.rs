@@ -218,6 +218,7 @@ fn build_update(snapshot: &A11ySnapshot, scale: f32, shadow_margin: f32) -> Tree
             A11yRole::Window => Role::Window,
             A11yRole::Label => Role::Label,
             A11yRole::Button => Role::Button,
+            A11yRole::Tab => Role::Tab,
             A11yRole::TextInput => Role::TextInput,
             A11yRole::TextRun => Role::TextRun,
         };
@@ -228,7 +229,9 @@ fn build_update(snapshot: &A11ySnapshot, scale: f32, shadow_margin: f32) -> Tree
                     ak_node.set_value(value.as_str());
                 }
             }
-            A11yRole::Window | A11yRole::Button => ak_node.set_label(node.label.as_str()),
+            A11yRole::Window | A11yRole::Button | A11yRole::Tab => {
+                ak_node.set_label(node.label.as_str())
+            }
             A11yRole::TextInput => {
                 ak_node.set_label(node.label.as_str());
                 if let Some(value) = &node.value {
@@ -260,6 +263,9 @@ fn build_update(snapshot: &A11ySnapshot, scale: f32, shadow_margin: f32) -> Tree
         }
         if node.disabled {
             ak_node.set_disabled();
+        }
+        if role == Role::Tab {
+            ak_node.set_selected(node.selected);
         }
         ak_node.set_bounds(bounds_for(node, snapshot.window_size, scale, shadow_margin));
         if !node.children.is_empty() {
@@ -304,6 +310,7 @@ mod tests {
             disabled: false,
             actions: vec![],
             children: vec![],
+            selected: false,
             character_lengths: vec![],
             selection: None,
         };
@@ -322,6 +329,7 @@ mod tests {
             disabled: false,
             actions: vec![],
             children: vec![],
+            selected: false,
             character_lengths: vec![],
             selection: None,
         };
