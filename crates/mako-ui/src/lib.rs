@@ -5,6 +5,7 @@
 mod a11y;
 mod a11y_actions;
 mod a11y_lists;
+mod a11y_sheet;
 mod anim;
 mod controls;
 mod element;

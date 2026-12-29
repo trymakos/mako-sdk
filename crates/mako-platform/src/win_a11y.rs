@@ -231,6 +231,7 @@ fn build_update(snapshot: &A11ySnapshot, scale: f32, shadow_margin: f32) -> Tree
             A11yRole::Tab => Role::Tab,
             A11yRole::List => Role::List,
             A11yRole::ListItem => Role::ListItem,
+            A11yRole::Dialog => Role::Dialog,
             A11yRole::Slider => Role::Slider,
             A11yRole::Switch => Role::Switch,
             A11yRole::RadioButton => Role::RadioButton,
@@ -252,6 +253,7 @@ fn build_update(snapshot: &A11ySnapshot, scale: f32, shadow_margin: f32) -> Tree
             | A11yRole::RadioButton
             | A11yRole::ListItem => ak_node.set_label(node.label.as_str()),
             A11yRole::List => {}
+            A11yRole::Dialog => {}
             A11yRole::TextInput => {
                 ak_node.set_label(node.label.as_str());
                 if let Some(value) = &node.value {

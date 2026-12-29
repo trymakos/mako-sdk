@@ -87,6 +87,13 @@ fn sheet_takes_focus_hides_background_from_a11y_and_cycles_tab() {
     assert_eq!(harness.focus_id(), Some("sheet-action"));
 
     let snapshot = harness.accessibility_snapshot();
+    let dialog = snapshot
+        .nodes
+        .iter()
+        .find(|node| node.role == A11yRole::Dialog)
+        .expect("sheet dialog");
+    assert_eq!(snapshot.nodes[0].children, vec![dialog.node_id]);
+    assert!(dialog.children.len() >= 3);
     let buttons: Vec<&str> = snapshot
         .nodes
         .iter()
@@ -130,6 +137,12 @@ fn sheet_closes_with_escape_close_button_and_backdrop_click() {
     assert!(harness.focus_id().is_none());
     let snapshot = harness.accessibility_snapshot();
     assert!(snapshot.nodes.iter().any(|node| node.label == "Open sheet"));
+    assert!(
+        !snapshot
+            .nodes
+            .iter()
+            .any(|node| node.role == A11yRole::Dialog)
+    );
 
     harness.click("open-sheet");
     assert!(harness.app().open);

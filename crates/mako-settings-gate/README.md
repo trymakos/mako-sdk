@@ -8,10 +8,11 @@ Run it with:
 cargo run -p mako-settings-gate
 ```
 
-The live `List` validator example is separate:
+The live `List` and `Sheet` validator examples are separate:
 
 ```powershell
 cargo run -p mako-settings-gate --example list_gate
+cargo run -p mako-settings-gate --example sheet_gate
 ```
 
 What it proves today:
@@ -28,7 +29,7 @@ What it proves today:
 - Tooltips on the general switches and Dock icon size slider (hover for buttons/switches, focus for sliders), with EN/PT help text and AccessKit descriptions.
 - Menu accelerators: shortcuts on `MenuItem::action(...).shortcut(...)` (`Ctrl+N`, `Ctrl+Shift+S`, `Del`, `⌘K`) dispatch actions from the window/button menus, open or closed, without stealing Ctrl+A/C/V/X from a focused text field.
 - Semantic `List` (`Element::list`): selectable rows with Up/Down/Home/End, pointer/Tab focus and a `List`/`ListItem` accessibility tree; verified headlessly and live through `examples/list_gate` (UIA `List`/`ListItem` + `SelectionItemPattern`, `Select` and focus+arrow). It is not yet used by the Settings panes.
-- Modal `Sheet` via `MakoApp::sheet`: centered Popup card plus dim backdrop; focus enters the sheet and Tab stays inside, background is hidden from a11y and pointer input, and Escape, a backdrop click or the sheet's dismiss message closes it. Verified headlessly; not yet used by the Settings panes.
+- Modal `Sheet` via `MakoApp::sheet`: centered Popup card plus dim backdrop; focus enters the sheet and Tab stays inside, background is hidden from a11y and pointer input, and Escape, a backdrop click or the sheet's dismiss message closes it. Verified headlessly and live through `examples/sheet_gate` (UIA Dialog window, sheet-only controls, action, close/reopen and Escape); not yet used by the Settings panes.
 - The app opts into free user resizing (`resizable`/`min_size`).
 - Native file dialog from General (`Choose file…`): issues `Command::FileDialog` (open, `*.txt` filter); success and cancel update the selected-file label. Headless test covers the command and both results; live UIA opens the native dialog and cancels it (label reads “Seleção cancelada.”).
 
@@ -38,6 +39,6 @@ What it does **not** yet prove (blocked by the host gate `docs/host-gate.md`):
 - Real IME composition (Microsoft Pinyin + a third-party IME); the reducer and Win32 `WM_IME_*` host exist but still need a manual IME pass.
 - Manual Narrator speech over the sidebar tabs/fields; the AccessKit `Tab`/`SelectionItemPattern`/`TextInput` tree is verified by UIAutomation.
 - Selecting a file inside the live native dialog was not automated; the dialog opens/cancels from Settings and the success/cancel result path is headless-tested, so interactive file selection remains a manual check.
-- First-class ScrollView/Table widgets and menu submenus. `Slider`, `Switch`, `List`, `Sheet` and control-attached Tooltips are first-class; segmented controls expose semantic RadioButton options. `List` and `Sheet` are not used by the Settings panes yet; `List` has live UIA evidence from `examples/list_gate`, while `Sheet` is headless-only so far.
+- First-class ScrollView/Table widgets and menu submenus. `Slider`, `Switch`, `List`, `Sheet` and control-attached Tooltips are first-class; segmented controls expose semantic RadioButton options. `List` and `Sheet` are not used by the Settings panes yet; their live UIA evidence comes from `examples/list_gate` and `examples/sheet_gate`.
 
 This is a validator slice, not the production Settings app and not a closed Phase 1.

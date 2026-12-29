@@ -26,6 +26,7 @@ pub enum A11yRole {
     Tab,
     List,
     ListItem,
+    Dialog,
     Slider,
     Switch,
     RadioButton,
@@ -373,6 +374,9 @@ pub(crate) fn build_snapshot<M: Clone>(
     }
 
     group_list_items(&mut nodes, &mut children, &list_nodes, &list_items);
+    if let Some(sheet) = &tree.sheet {
+        crate::a11y_sheet::wrap_sheet_dialog(&mut nodes, &mut children, sheet.bounds);
+    }
     let root_id = A11Y_ROOT_NODE_ID;
     let root = A11yNode {
         node_id: root_id,
