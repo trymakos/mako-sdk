@@ -104,7 +104,7 @@ pub trait MakoApp {
     fn view(&self, ctx: &ViewContext<'_>) -> Element<Self::Message>;
 
     /// Optional modal sheet shown above the window content while it returns `Some`.
-    fn sheet(&self) -> Option<Sheet<Self::Message>> {
+    fn sheet(&self, _ctx: &ViewContext<'_>) -> Option<Sheet<Self::Message>> {
         None
     }
 

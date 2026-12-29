@@ -285,11 +285,15 @@ The resize and native-dialog halves of B3c are now implemented; live manual veri
   blocked, and the a11y snapshot exposes only sheet nodes under a `Role::Dialog` container
   (`a11y_sheet.rs`). Headless tests cover initial focus and Tab cycling, hidden background in
   a11y (background still painted under the backdrop), Escape/backdrop/button dismissal, sheet
-  actions, blocked background clicks and the Dialog grouping; workspace: **103 tests pass**.
+  actions, blocked background clicks and the Dialog grouping; workspace: **104 tests pass**.
   Live UIA (`examples/sheet_gate`): with the sheet open the tree exposed only `Sheet action` /
   `Close sheet` buttons under an unnamed `Window` (AccessKit maps `Role::Dialog` to UIA Window)
   plus `Sheet dialog` / `Clicks: 0`; invoking the action showed `Clicks: 1`; `Close sheet` left
   only `Reopen sheet` and no dialog; `Reopen sheet` restored the sheet; focus + posted Escape
-  returned to `Reopen sheet`; process alive. `Sheet` is not used by Settings yet.
+  returned to `Reopen sheet`; process alive. Live UIA in Settings (`Sobre`/`About`): opening
+  showed only the `Fechar` button, one unnamed Dialog window and the About title/body; the
+  background buttons and texts disappeared; `Fechar` and focus + posted Escape restored
+  `Sobre`, the switches and the background texts and removed the dialog; process alive.
+  The Settings About sheet also has a headless test for the Dialog grouping, Close and Escape.
 - Still open for B4: first-class ScrollView/Table, menu submenus, and the manual
   checks recorded above.

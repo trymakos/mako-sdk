@@ -1,7 +1,7 @@
 use mako_core::{ColorMode, Edges, Locale, QualityTier, Size, ThemeId};
 use mako_theme::ButtonRole;
 use mako_ui::{
-    Align, Command, Element, FileDialogRequest, FontWeight, Label, LayoutStyle, MakoApp,
+    Align, Command, Element, FileDialogRequest, FontWeight, Label, LayoutStyle, MakoApp, Sheet,
     ViewContext, WindowScaffold,
 };
 
@@ -23,6 +23,7 @@ pub struct State {
     pub dock_icon_size: f32,
     pub picked_file: Option<String>,
     pub dialog_cancelled: bool,
+    pub about_open: bool,
 }
 
 impl Default for State {
@@ -35,6 +36,7 @@ impl Default for State {
             dock_icon_size: 48.0,
             picked_file: None,
             dialog_cancelled: false,
+            about_open: false,
         }
     }
 }
@@ -51,6 +53,8 @@ pub enum Msg {
         filter: &'static str,
     },
     FilePicked(Option<String>),
+    OpenAbout,
+    CloseAbout,
     SetTheme(ThemeId),
     SetColor(ColorMode),
     SetQuality(QualityTier),
@@ -85,6 +89,10 @@ impl SettingsGateApp {
 
     pub fn picked_file(&self) -> Option<&str> {
         self.state.picked_file.as_deref()
+    }
+
+    pub fn about_open(&self) -> bool {
+        self.state.about_open
     }
 }
 
@@ -123,6 +131,8 @@ impl MakoApp for SettingsGateApp {
                 self.state.picked_file = None;
                 self.state.dialog_cancelled = true;
             }
+            Msg::OpenAbout => self.state.about_open = true,
+            Msg::CloseAbout => self.state.about_open = false,
             Msg::SetTheme(theme) => return vec![Command::SetTheme(theme)],
             Msg::SetColor(mode) => return vec![Command::SetColorMode(mode)],
             Msg::SetQuality(quality) => return vec![Command::SetQuality(quality)],
@@ -141,11 +151,47 @@ impl MakoApp for SettingsGateApp {
             Section::General => self.general_pane(s),
             Section::Appearance => self.appearance_pane(ctx, s),
         };
+        let about = Element::button("open-about", s.about_button, Msg::OpenAbout)
+            .font_size(12.0)
+            .style(LayoutStyle::default().width(88.0).height(26.0))
+            .into_element();
         Element::WindowScaffold(
             WindowScaffold::new(self.title(ctx.locale), content)
                 .sidebar(176.0, sidebar)
-                .status_bar(self.status_bar(s)),
+                .status_bar(self.status_bar(s))
+                .header_right(about),
         )
+    }
+
+    fn sheet(&self, ctx: &ViewContext<'_>) -> Option<Sheet<Msg>> {
+        if !self.state.about_open {
+            return None;
+        }
+        let s = strings(ctx.locale);
+        let content = Element::vstack(vec![
+            Label::new(s.about_title)
+                .font_size(16.0)
+                .weight(FontWeight::Semibold)
+                .style(LayoutStyle::default().width(300.0))
+                .into_element(),
+            Label::new(s.about_body)
+                .font_size(12.5)
+                .secondary()
+                .style(LayoutStyle::default().width(300.0))
+                .into_element(),
+            Element::button("about-close", s.about_close, Msg::CloseAbout)
+                .font_size(12.5)
+                .style(LayoutStyle::default().width(120.0).height(30.0))
+                .into_element(),
+        ])
+        .style(LayoutStyle::default().width(300.0).gap(10.0))
+        .into_element();
+        Some(Sheet::new(
+            "settings-about",
+            336.0,
+            content,
+            Msg::CloseAbout,
+        ))
     }
 }
 

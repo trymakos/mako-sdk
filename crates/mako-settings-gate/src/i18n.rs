@@ -34,6 +34,10 @@ pub struct Strings {
     pub dialog_selected: &'static str,
     pub dialog_filter: &'static str,
     pub dialog_cancelled: &'static str,
+    pub about_button: &'static str,
+    pub about_title: &'static str,
+    pub about_body: &'static str,
+    pub about_close: &'static str,
 }
 
 pub const EN_US: Strings = Strings {
@@ -68,6 +72,10 @@ pub const EN_US: Strings = Strings {
     dialog_selected: "Selected file:",
     dialog_filter: "Text files (*.txt)",
     dialog_cancelled: "Selection cancelled.",
+    about_button: "About",
+    about_title: "Mako SDK Settings validator",
+    about_body: "This validator exercises the new Mako SDK controls, accessibility, resizing and native dialogs on Windows.",
+    about_close: "Close",
 };
 
 pub const PT_BR: Strings = Strings {
@@ -102,6 +110,10 @@ pub const PT_BR: Strings = Strings {
     dialog_selected: "Arquivo selecionado:",
     dialog_filter: "Arquivos de texto (*.txt)",
     dialog_cancelled: "Seleção cancelada.",
+    about_button: "Sobre",
+    about_title: "Validador de Configurações do Mako SDK",
+    about_body: "Este validador exercita os novos controles do Mako SDK, acessibilidade, redimensionamento e diálogos nativos no Windows.",
+    about_close: "Fechar",
 };
 
 pub const fn strings(locale: Locale) -> &'static Strings {

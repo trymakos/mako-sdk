@@ -52,7 +52,7 @@ impl MakoApp for SheetApp {
         Element::WindowScaffold(WindowScaffold::new("Sheet Test", body))
     }
 
-    fn sheet(&self) -> Option<Sheet<Msg>> {
+    fn sheet(&self, _ctx: &ViewContext<'_>) -> Option<Sheet<Msg>> {
         if !self.open {
             return None;
         }

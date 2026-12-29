@@ -231,3 +231,46 @@ fn native_file_dialog_command_and_result_update_the_pane() {
     );
     harness.assert_no_clipped_buttons();
 }
+
+#[test]
+fn about_sheet_opens_closes_and_hides_background_from_a11y() {
+    let mut harness = TestHarness::new(SettingsGateApp::default());
+    harness.click("open-about");
+    assert!(harness.app().about_open());
+
+    let snapshot = harness.accessibility_snapshot();
+    let dialog = snapshot
+        .nodes
+        .iter()
+        .find(|node| node.role == A11yRole::Dialog)
+        .expect("about dialog");
+    assert!(!dialog.children.is_empty());
+    let close = snapshot
+        .nodes
+        .iter()
+        .find(|node| node.role == A11yRole::Button && node.label == "Close")
+        .expect("sheet close button")
+        .node_id;
+    assert!(
+        !snapshot
+            .nodes
+            .iter()
+            .any(|node| node.label == "About" || node.label.contains("Start Mako at login"))
+    );
+
+    assert!(harness.perform_a11y_action(close, A11yAction::Click));
+    assert!(!harness.app().about_open());
+    let snapshot = harness.accessibility_snapshot();
+    assert!(snapshot.nodes.iter().any(|node| node.label == "About"));
+    assert!(
+        !snapshot
+            .nodes
+            .iter()
+            .any(|node| node.role == A11yRole::Dialog)
+    );
+
+    harness.click("open-about");
+    harness.press_key(Key::Escape, Modifiers::default());
+    assert!(!harness.app().about_open());
+    harness.assert_no_clipped_buttons();
+}

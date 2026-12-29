@@ -408,7 +408,7 @@ impl<A: MakoApp> UiSession<A> {
             sb_t,
             self.min_size(),
         );
-        let sheet = self.app.sheet();
+        let sheet = self.app.sheet(&ctx);
         let sheet_dismiss = attach_sheet(&mut tree, sheet, &self.theme);
         self.sheet_dismiss = sheet_dismiss;
         self.anim.clamp_scroll(tree.sidebar_max_scroll);
@@ -452,7 +452,7 @@ impl<A: MakoApp> UiSession<A> {
             sb_t,
             self.min_size(),
         );
-        let sheet = self.app.sheet();
+        let sheet = self.app.sheet(&ctx);
         let sheet_dismiss = attach_sheet(&mut tree, sheet, &self.theme);
         self.sheet_dismiss = sheet_dismiss;
         self.anim.clamp_scroll(tree.sidebar_max_scroll);
