@@ -10,7 +10,7 @@ cargo run -p mako-settings-gate
 
 What it proves today:
 
-- `WindowScaffold` sidebar + classic button/panel/label composition.
+- `WindowScaffold` sidebar + classic button/panel/label composition, plus `inspector`/`status_bar` slots (the validator note lives in the bottom status bar; `inspector` is headless-tested).
 - Composite SDK controls `Element::segmented_control` and `Element::toggle_row`.
 - Live theme, color-mode and quality changes through `Command::SetTheme` / `SetColorMode` / `SetQuality`.
 - General toggles and an in-memory **Display name** `TextField` keep state in memory; they do not change Windows.
@@ -28,6 +28,6 @@ What it does **not** yet prove (blocked by the host gate `docs/host-gate.md`):
 - Real IME composition (Microsoft Pinyin + a third-party IME); the reducer and Win32 `WM_IME_*` host exist but still need a manual IME pass.
 - Manual Narrator speech over the sidebar tabs/fields; the AccessKit `Tab`/`SelectionItemPattern`/`TextInput` tree is verified by UIAutomation.
 - Native dialogs are not exercised by this app.
-- First-class ScrollView/List/Table/Sheet widgets. `Slider`, `Switch` and control-attached Tooltips are first-class; segmented controls expose semantic RadioButton options.
+- First-class ScrollView/List/Table/Sheet widgets and menu submenus/accelerators. `Slider`, `Switch` and control-attached Tooltips are first-class; segmented controls expose semantic RadioButton options.
 
 This is a validator slice, not the production Settings app and not a closed Phase 1.

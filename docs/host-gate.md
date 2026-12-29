@@ -236,6 +236,13 @@ The resize and native-dialog halves of B3c are now implemented; live manual veri
   AccessKit maps from `placeholder`, not `description`) and has no `FullDescription` property,
   so the live FullDescription text was not read; visual overlay was not screenshot-verified
   (CUA unavailable).
-- Still open for B4: first-class ScrollView/List/Table/Sheet,
-  menu submenus/accelerators, scaffold `inspector`/`status_bar`, and the manual checks recorded
-  above.
+- **Scaffold slots:** `WindowScaffold::inspector(el)` and `::status_bar(el)` complete the
+  scaffold API (builders split into `window_scaffold.rs`). With an inspector present, the
+  content row fills the column and the inspector is a non-shrinking right column; the status
+  bar is a non-shrinking stretched row below content and inspector. Without slots the direct
+  content layout is unchanged. Settings now shows its validator note in the bottom status bar
+  (removed from both panes). Headless tests cover slot geometry, stretching, absent-slot
+  behavior and accessible labels; workspace: **90 tests pass**. Live UIA (pt-BR): the note
+  appears once as `ControlType.Text` in General and once in Appearance, process alive.
+- Still open for B4: first-class ScrollView/List/Table/Sheet, menu submenus/accelerators, and
+  the manual checks recorded above.

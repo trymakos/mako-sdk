@@ -1,8 +1,8 @@
 use mako_core::Edges;
 use mako_theme::ThemeSpec;
 use taffy::prelude::{
-    AlignItems, Dimension, Display, FlexDirection, JustifyContent, LengthPercentageAuto, NodeId,
-    Size as TaffySize, Style, length,
+    AlignItems, AlignSelf, Dimension, Display, FlexDirection, JustifyContent, LengthPercentageAuto,
+    NodeId, Size as TaffySize, Style, length,
 };
 use taffy::{Overflow, Point as TaffyPoint};
 
@@ -415,12 +415,67 @@ impl<M: Clone> TreeBuilder<M> {
                 children.push(self.build_element(tb, theme));
             }
         }
-        children.push(self.build_element(&scaffold.content, theme));
         let gap = if include_classic_toolbar {
             chrome.control_gap
         } else {
             0.0
         };
+        let content_node = self.build_element(&scaffold.content, theme);
+        if let Some(inspector) = &scaffold.inspector {
+            let inspector_node = self.build_element(inspector, theme);
+            let mut content_style = self
+                .taffy
+                .style(content_node)
+                .expect("content style")
+                .clone();
+            content_style.flex_grow = 1.0;
+            self.taffy
+                .set_style(content_node, content_style)
+                .expect("content style set");
+            let mut inspector_style = self
+                .taffy
+                .style(inspector_node)
+                .expect("inspector style")
+                .clone();
+            inspector_style.flex_shrink = 0.0;
+            self.taffy
+                .set_style(inspector_node, inspector_style)
+                .expect("inspector style set");
+            let row = self
+                .taffy
+                .new_with_children(
+                    Style {
+                        display: Display::Flex,
+                        flex_direction: FlexDirection::Row,
+                        flex_grow: 1.0,
+                        align_self: Some(AlignSelf::STRETCH),
+                        size: TaffySize {
+                            width: Dimension::percent(1.0),
+                            height: Dimension::auto(),
+                        },
+                        gap: TaffySize {
+                            width: length(gap),
+                            height: length(gap),
+                        },
+                        ..Style::default()
+                    },
+                    &[content_node, inspector_node],
+                )
+                .expect("main and inspector row");
+            children.push(row);
+        } else {
+            children.push(content_node);
+        }
+        if let Some(status_bar) = &scaffold.status_bar {
+            let status_node = self.build_element(status_bar, theme);
+            let mut status_style = self.taffy.style(status_node).expect("status style").clone();
+            status_style.flex_shrink = 0.0;
+            status_style.align_self = Some(AlignSelf::STRETCH);
+            self.taffy
+                .set_style(status_node, status_style)
+                .expect("status style set");
+            children.push(status_node);
+        }
         self.taffy
             .new_with_children(
                 Style {

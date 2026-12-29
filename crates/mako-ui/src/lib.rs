@@ -24,6 +24,7 @@ mod switch;
 mod text_field;
 mod text_field_paint;
 mod tooltip;
+mod window_scaffold;
 
 pub use a11y::{A11Y_ROOT_NODE_ID, A11yAction, A11yNode, A11yNumeric, A11yRole, A11ySnapshot};
 pub use element::{

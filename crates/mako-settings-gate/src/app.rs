@@ -111,7 +111,9 @@ impl MakoApp for SettingsGateApp {
             Section::Appearance => self.appearance_pane(ctx, s),
         };
         Element::WindowScaffold(
-            WindowScaffold::new(self.title(ctx.locale), content).sidebar(176.0, sidebar),
+            WindowScaffold::new(self.title(ctx.locale), content)
+                .sidebar(176.0, sidebar)
+                .status_bar(self.status_bar(s)),
         )
     }
 }
@@ -139,6 +141,20 @@ impl SettingsGateApp {
         .into_element()
     }
 
+    fn status_bar(&self, s: &Strings) -> Element<Msg> {
+        Element::hstack(vec![
+            Label::new(s.validator_note)
+                .id("settings-status")
+                .font_size(11.0)
+                .secondary()
+                .style(LayoutStyle::default().width(420.0))
+                .into_element(),
+        ])
+        .id("settings-status-bar")
+        .style(LayoutStyle::default().height(24.0))
+        .into_element()
+    }
+
     fn pane(&self, heading: &str, children: Vec<Element<Msg>>) -> Element<Msg> {
         let mut items = vec![
             Label::new(heading)
@@ -160,10 +176,6 @@ impl SettingsGateApp {
     }
 
     fn general_pane(&self, s: &Strings) -> Element<Msg> {
-        let note = Label::new(s.validator_note)
-            .font_size(11.0)
-            .secondary()
-            .into_element();
         self.pane(
             s.section_general,
             vec![
@@ -196,8 +208,6 @@ impl SettingsGateApp {
                     Msg::ToggleAdmin,
                     Some(s.tooltip_admin),
                 ),
-                Element::divider(),
-                note,
             ],
         )
     }
@@ -281,10 +291,6 @@ impl SettingsGateApp {
                 row(s.color_label, color),
                 row(s.quality_label, quality),
                 row(s.dock_icon_size_label, icon_size),
-                Label::new(s.validator_note)
-                    .font_size(11.0)
-                    .secondary()
-                    .into_element(),
             ],
         )
     }
