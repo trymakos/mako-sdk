@@ -29,5 +29,6 @@ License: **GNU General Public License v3.0** (`GPL-3.0-only`). See [LICENSE](LIC
 
 - [SDK Architecture](docs/architecture.md)
 - [Theme System (macOS Eras)](docs/theme-system.md)
+- [Host Gate (B3) — Decision Record](docs/host-gate.md)
 - [Phased Roadmap](docs/roadmap.md)
 - [Engineering & AI Rules](AGENTS.md)

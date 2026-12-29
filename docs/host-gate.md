@@ -1,0 +1,105 @@
+# Host Gate (B3) — Decision Record
+
+**Date:** 2026-12-29  
+**Scope:** decide whether `mako-platform`'s single-window layered Win32 host and the current `mako-ui` can be the host for migrated rich apps (Settings, Finder, shell windows), or whether the host must be split.  
+**Method:** source and documentation review of this workspace plus the current AccessKit, Win32 IMM32, and Win32 window/dialog APIs. **No new host code was compiled or run in B3**, and no real IME, Narrator/Inspect, DWM, or file-dialog session was exercised. The verdict is therefore about readiness and next scope, not a claim that the host is technically impossible.
+
+## Verdict
+
+**NO-GO for migrating the shell, Settings, Finder or any app that needs editable text or accessibility today.**
+
+**Conditional GO for keeping the layered host and extending it**, instead of splitting hosts now:
+
+- `accesskit_windows::SubclassingAdapter` accepts a raw Win32 HWND and is compatible with `WS_EX_LAYERED`; no AccessKit style requirement or documented layered-window prohibition was found.
+- IMM32 (`Win32_UI_Input_Ime`) is viable on this window; no documented `WS_EX_LAYERED` prohibition was found, but real IME behaviour on a layered window is unverified.
+- `WS_THICKFRAME` + `WM_NCCALCSIZE` + custom `WM_NCHITTEST` edges can add free resize to the borderless layered window, with a manual resize loop as fallback if DWM adds a frame/shadow.
+- Splitting hosts would **not** supply the missing text field, focus model, IME reducer, accessibility tree or dialogs: winit/standard windows do not provide those custom-drawn controls. The blockers are mostly SDK primitives, not `WS_EX_LAYERED`.
+
+**Reconsider splitting** if B3a+B3b+B3c cannot deliver UIA, IME and free resize on the layered host within Phase 1, or if DWM's frame treatment breaks the custom 20 DIP shadow/rounded surface. In that case: keep the layered host as the fast path for calculator-style apps and use a standard/winit-backed host for rich apps.
+
+## Current state (evidence in this workspace)
+
+| Capability | What exists now | Evidence |
+| --- | --- | --- |
+| Text input | No text field element. Declarative elements are `WindowScaffold`, `Stack`, `Grid`, `Button`, `Label`, `Panel`, `Divider`, `Spacer`. No focus, caret, selection or edit buffer. | `crates/mako-ui/src/element.rs`, `crates/mako-ui/src/events.rs` (the `Key` enum has no Left/Right/Home/End), `crates/mako-ui/src/runtime.rs` |
+| Tab/focus | No logical focus ID in `UiSession`; keyboard handling goes to popup navigation, then `MakoApp::on_key`; there is no Tab traversal or text-input routing. | `crates/mako-ui/src/input.rs`, `crates/mako-ui/src/runtime.rs` |
+| IME / dead keys / AltGr | No `WM_IME_*` handling, no IMM32 feature, no composition strings. `TranslateMessage` is already called and `WM_CHAR` handles ordinary/dead-key characters; `AltGr` printable input is already kept in `win_keys.rs`. Surrogate-pair input is not composed. | `crates/mako-platform/src/win_proc.rs`, `crates/mako-platform/src/win_keys.rs`, workspace `windows-sys` features |
+| Accessibility | No AccessKit dependency, no semantic tree, no UIA/AT-SPI adapter, no accessibility tests. | `crates/mako-ui/Cargo.toml`, `crates/mako-platform/Cargo.toml` |
+| Free window resize | Windows window is `WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU` (no `WS_THICKFRAME`, no edge hit zones, no `WM_NCCALCSIZE`). `user_resized` is cleared by `dispatch`, and layout clamps to preferred content size. Presentation only runs in the outer message loop. | `crates/mako-platform/src/win_host.rs`, `crates/mako-platform/src/win_proc.rs`, `crates/mako-ui/src/runtime.rs`, `crates/mako-ui/src/layout.rs` |
+| Native dialogs | No open/save dialog API in `mako-platform`; no `Win32_UI_Controls_Dialogs` feature. | workspace `windows-sys` features, `crates/mako-platform/src/` |
+| Linux parity | `winit` + `softbuffer` renders opaque `XRGB`; no AccessKit, no AT-SPI, no separate external popups (`set_external_popup` is only enabled by the Windows host), no OS reduced-motion hook. | `crates/mako-platform/src/linux_host.rs`, `src/win_host.rs` |
+
+The calculator is a single-window, pointer/keyboard-first app with a canonical `ContextMenu`; it does not exercise text entry, focus traversal, UIA or user resize. Its passing acceptance evidence does not validate those host capabilities.
+
+## Feasibility findings (reviewed APIs; not yet built)
+
+### Accessibility (AccessKit)
+
+- Current versions: `accesskit` 0.25.2, `accesskit_windows` 0.35.3, `accesskit_unix` 0.24.2, `accesskit_winit` 0.34.3 (Rust ≥ 1.87; compatible with this workspace's Rust 1.97.1 / edition 2024).
+- `accesskit_windows::SubclassingAdapter::new(HWND, activation_handler, action_handler)` installs its own WndProc for `WM_GETOBJECT` and focus notifications. It must be created after `CreateWindowExW` and **before** `ShowWindow` (it panics if the window is already visible). It re-exports a `windows` 0.62 `HWND` newtype; the existing `windows-sys` handle can be wrapped as `HWND(ptr)`.
+- UIA action callbacks run off the UI thread. The host must forward `ActionRequest` through a queue and wake the UI thread (private `WM_APP` message), then dispatch on the UI thread. Action mapping: `Action::Click` → button activation; `Action::Focus` → logical focus + `SetFocus`; text will later need `Action::SetValue` / `Action::SetTextSelection`.
+- Accessibility nodes need a pure semantic tree: Window root, Label (`Role::Label` + `set_value`, not `label`), Button (`Action::Click`, disabled state), stable node IDs. Do not set `selected` on a Button meant to be invokable: AccessKit's `is_invocable` excludes selected nodes.
+- Bounds are physical client pixels; the 20 DIP shadow margin and DPI scale must be added. UIA provider lifecycle needs cleanup (`UiaReturnRawElementProvider` on destroy).
+- Linux AT-SPI requires `accesskit_winit` + `accesskit_unix`, a restructured `EventLoop`/visible-hidden window order and a real session bus + AT-SPI bus for verification. Xvfb-only CI cannot validate it; manual Linux testing is required.
+- No `Role::TextField`: text input is `Role::TextInput` + a `Role::TextRun` child with character lengths and text selection. AccessKit alone does not provide keyboard editing, caret, selection, IME or mouse caret mapping.
+
+### Text input + IME
+
+- The missing pieces are UI primitives: a text-edit state machine (UTF-8/Unicode insert, Backspace/Delete, caret/selection, arrows/Home/End, clipboard, Tab/Shift+Tab focus order, focus ring, mouse caret placement), a TextField element/layout/paint/hit-test, and MakoApp integration.
+- For inline IME: add the `Win32_UI_Input_Ime` feature; handle `WM_IME_SETCONTEXT`, `WM_IME_STARTCOMPOSITION`, `WM_IME_COMPOSITION`, `WM_IME_ENDCOMPOSITION`; read `GCS_RESULTSTR`/`GCS_COMPSTR` with `ImmGetCompositionStringW` (byte lengths, UTF-16), keep a native candidate window, and suppress default composition UI. Use `ImmGetContext`/`ImmReleaseContext` on the UI thread; do not cache HIMC. Convert body DIPs to client pixels including the 20 DIP margin for `COMPOSITIONFORM`/`CANDIDATEFORM`.
+- Keep `TranslateMessage` and `WM_CHAR` for ordinary and dead-key input; AltGr already works. Suppress app shortcuts/Tab while composing; prevent duplicate insertion from `WM_CHAR` vs `WM_IME_CHAR` vs `GCS_RESULTSTR`. Handle UTF-16 surrogate pairs; current `WM_CHAR` mapping does not compose them.
+- IMM32 is a compatibility path; TSF-only or unusual third-party IMEs may differ. Microsoft Pinyin and at least one third-party IME must be tested on Windows 10/11.
+
+### Free resize
+
+- Add `WS_THICKFRAME`; handle `WM_NCCALCSIZE` (return 0 for sizing), `WM_GETMINMAXINFO` (minimum body + 2×20 DIP shadow), and `WM_NCHITTEST` edge/corner bands inside the rounded silhouette. Transparent corners must win over resize edges.
+- The current host presents only in the outer loop, so it will not repaint during Win32's modal resize loop. `WM_SIZE` must set the new body size (client pixels / scale − 2×shadow margin) and the host must present synchronously from inside the modal loop, or use a manual resize loop. `user_resized` must persist across `dispatch`; layout must allow shrinking below preferred content size down to an explicit minimum; position clamp/right-edge anchoring must be disabled during a user drag.
+- DWM may add a frame/shadow to `WS_POPUP | WS_THICKFRAME | WS_EX_LAYERED`; that is untested. If it does, use the manual resize loop to preserve the custom layered chrome.
+
+### File dialogs
+
+- Cheapest path: `GetOpenFileNameW`/`GetSaveFileNameW` with the `Win32_UI_Controls_Dialogs` feature; UI-thread call with no `RefCell` borrow held (the dialog runs a nested message loop). `windows-sys` 0.61 does not define `IFileOpenDialog`; the modern Common Item Dialog would require the `windows` crate or hand-written COM vtables. The legacy API covers single local file open/save, not shell folders/multi-select.
+
+## Scope to re-open the gate
+
+The gate re-opens when all of B3a–B3c are delivered and manually verified; B3d can follow as the Linux parity track.
+
+### B3a — Accessibility for existing controls
+
+- Pure semantic tree in `mako-ui` for Window/Label/Button (stable IDs, ordered children, bounds including shadow/DPI, focused node, disabled/enabled actions); headless tests inspect the `TreeUpdate` and action dispatcher.
+- Windows adapter via `SubclassingAdapter` with UI-thread action queue + wake message, focus state, lifecycle cleanup, `UIA` Invoke/Focus for plain buttons; menu-opening buttons, selected sidebar rows, traffic lights and popup menus stay explicitly unexposed until their roles are designed.
+- **Done when:** headless tree/action/focus tests pass; a manual Narrator/Inspect session on Windows shows Window/Label/Button and Invoke/Focus works; UIA remains alive through resize/theme/focus changes; no idle frame cost (0% at rest).
+- Rough effort from API research: **2–4 engineer-days** (not measured).
+
+### B3b — Text input, focus and IME
+
+- Add `TextField` element + edit state machine (Unicode-safe caret/selection, Backspace/Delete, Left/Right/Home/End, Shift selection, Ctrl+A/C/V/X, Tab/Shift+Tab, focus ring, mouse focus/caret), `on_change` message path (fn pointer / full text), and headless tests.
+- Add inline IME reducer and Win32 `WM_IME_*` host handling with composition display and native candidate window; handle focus loss/cancel, surrogate pairs, and AltGr/dead keys.
+- AccessKit `Role::TextInput` + `TextRun` with `SetValue`/`SetTextSelection` and focus.
+- **Done when:** headless editing/IME-reducer tests pass; a real Windows form slice works with keyboard, IME (Microsoft Pinyin + one third-party), clipboard, Narrator/Inspect, resize and two themes; 0% idle is preserved.
+- Rough effort: **3–5+ engineer-days** for the widget/edit model plus host IME/accessibility work (not measured).
+
+### B3c — User resize and native dialogs
+
+- Implement persistent user body size, min-size policy, edge/corner hit zones, live `WM_SIZE` presentation (or manual loop), and `GetOpenFileNameW`/`GetSaveFileNameW` commands routed outside borrows.
+- **Done when:** all edges/corners resize live without snap-back at 100/125/150/200% DPI, custom rounded/shadow chrome stays clean, dialogs open owned by the window and return/cancel cleanly, and unique headless geometry/size-persistence tests pass.
+- Rough effort: **1–2 engineer-days** (not measured).
+
+### B3d — Linux parity smoke
+
+- Restructure `linux_host` event loop and window visibility order for `accesskit_winit`/`accesskit_unix`; enable external popup behavior or document in-window popups; provide OS reduced-motion and transparent rounded window (or formally scope Linux UI differences).
+- **Done when:** a real Linux desktop smoke test (not only Xvfb) covers keyboard/text, a11y (Orca/AT-SPI if enabled), resize, alpha/rounded chrome, popup placement and reduced motion; CI only compiles the target.
+- Rough effort: **1–3 engineer-days** (not measured).
+
+## Manual verification not replaceable by headless tests
+
+- Narrator/Inspect: roles, names, focus, Invoke, bounds after resize/DPI/theme.
+- IME: Microsoft Pinyin + a third-party IME; composition/candidate placement at the caret; no duplicate result from WM_CHAR/WM_IME_CHAR; focus loss/cancel; dead keys and AltGr; Windows 10 and 11.
+- Resize: live drag on every edge/corner, minimum size, no DWM double-shadow/frame, multi-monitor/DPI transitions, no snap-back after clicks/keys.
+- File dialog: owned-modal, cancel/error/path, focus/IME restoration.
+
+## Non-claims
+
+- B3 did **not** compile or execute AccessKit, IMM32, resize, dialogs, or any UI change. All feasibility statements are source/documentation-based.
+- No shell, Settings or Finder migration is approved by this gate; the calculator stays on SDK `v0.2.0`.
+- B0 (recording the renderer/host/GPU/accessibility documentation changes) is still pending.

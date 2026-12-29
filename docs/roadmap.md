@@ -2,6 +2,8 @@
 
 The SDK evolves **driven by real consumers** (never built in a vacuum).
 
+> **Host gate (B3, 2026-12-29):** NO-GO for migrating the shell/Settings/Finder until the input, accessibility, resize and dialog prerequisites in [host-gate.md](host-gate.md) are delivered. The layered Windows host remains the conditional choice; see the record for the reopen criteria.
+
 ## Phase 0 — Minimal Core (Pilot: `mako-calculator`)
 - [ ] Initialize Cargo workspace (`edition = "2024"`, `resolver = "3"`).
 - [ ] `mako-core`: `QualityTier`, `MotionPreference`, `ThemeId`, `Locale`, and the clock helper; i18n catalogs live in each app.
