@@ -220,6 +220,7 @@ pub fn resolve_tree<M: Clone>(
     requested_size: Option<Size>,
     sidebar_scroll: f32,
     sidebar_t: f32,
+    min_size: Size,
 ) -> ResolvedTree<M> {
     let mut builder = TreeBuilder::new(sidebar_t);
     let root_id = builder.build_element(root, theme);
@@ -238,8 +239,8 @@ pub fn resolve_tree<M: Clone>(
     let preferred_size = Size::new(pref.size.width.ceil(), pref.size.height.ceil());
     let final_size = match requested_size {
         Some(req) => Size::new(
-            req.width.max(preferred_size.width),
-            req.height.max(preferred_size.height),
+            req.width.max(min_size.width),
+            req.height.max(min_size.height),
         ),
         None => preferred_size,
     };

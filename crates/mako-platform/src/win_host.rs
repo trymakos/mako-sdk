@@ -14,6 +14,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SW_MINIMIZE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowDisplayAffinity,
     SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW, TranslateMessage, WDA_NONE,
     WM_QUIT, WNDCLASSEXW, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
+    WS_THICKFRAME,
 };
 
 use crate::RunConfig;
@@ -43,6 +44,8 @@ pub(crate) struct WinHostState<A: MakoApp> {
     pub(crate) needs_present: bool,
     pub(crate) force_full_present: bool,
     pub(crate) should_quit: bool,
+    pub(crate) in_user_resize: bool,
+    pub(crate) resizing_sync: bool,
 }
 
 impl<A: MakoApp> WinHostState<A> {
@@ -142,7 +145,7 @@ impl<A: MakoApp> WinHostState<A> {
         } else {
             self.anchor_right_px = None;
         }
-        let (dst_x, dst_y) = if resized {
+        let (dst_x, dst_y) = if resized && !self.session.is_user_resized() {
             let raw_x = self
                 .anchor_right_px
                 .map_or(win_rc.left, |right_px| right_px - total_w as i32);
@@ -304,7 +307,14 @@ pub(crate) fn run_windows_app<A: MakoApp + 'static>(
             WS_EX_LAYERED | WS_EX_APPWINDOW,
             class_name.as_ptr(),
             title.as_ptr(),
-            WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU,
+            WS_POPUP
+                | WS_MINIMIZEBOX
+                | WS_SYSMENU
+                | if session.resizable() {
+                    WS_THICKFRAME
+                } else {
+                    0
+                },
             0,
             0,
             1,
@@ -355,6 +365,8 @@ pub(crate) fn run_windows_app<A: MakoApp + 'static>(
         needs_present: true,
         force_full_present: true,
         should_quit: false,
+        in_user_resize: false,
+        resizing_sync: false,
     })));
     // SAFETY: `raw_cell` remains valid on the heap until `GWLP_USERDATA` is zeroed and `Box::from_raw` runs below.
     unsafe {

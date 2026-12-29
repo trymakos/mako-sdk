@@ -11,14 +11,16 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, HTCAPTION, HTCLIENT,
     HTTRANSPARENT, PostQuitMessage, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, WA_INACTIVE,
     WM_ACTIVATE, WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_DPICHANGED,
-    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST,
-    WM_NCRBUTTONDOWN, WM_NCRBUTTONUP, WM_RBUTTONDOWN, WM_SIZE,
+    WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCRBUTTONDOWN, WM_NCRBUTTONUP,
+    WM_RBUTTONDOWN, WM_SIZE,
 };
 
 use crate::win_a11y::{WM_APP_A11Y, drain_actions};
 use crate::win_dib::clear_window_region;
 use crate::win_host::WinHostState;
 use crate::win_keys::{current_modifiers, map_char, map_keydown};
+use crate::win_resize;
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const SIZE_MINIMIZED: usize = 1;
@@ -30,6 +32,9 @@ pub(crate) unsafe extern "system" fn wnd_proc<A: MakoApp>(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    if msg == WM_NCCALCSIZE && wparam != 0 {
+        return 0;
+    }
     // SAFETY: Reads the `Box<RefCell<WinHostState<A>>>` pointer attached in `run_windows_app`
     // and zeroed before `Box::from_raw` frees it on exit.
     let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const RefCell<WinHostState<A>>;
@@ -53,14 +58,39 @@ pub(crate) unsafe extern "system" fn wnd_proc<A: MakoApp>(
             let Ok(state) = cell.try_borrow() else {
                 return HTCLIENT as LRESULT;
             };
-            match state
-                .session
-                .hit_zone(state.client_px_to_body_dip(pt.x, pt.y))
-            {
-                HitZone::Transparent => HTTRANSPARENT as LRESULT,
-                HitZone::Caption => HTCAPTION as LRESULT,
-                HitZone::Client => HTCLIENT as LRESULT,
+            let body_pt = state.client_px_to_body_dip(pt.x, pt.y);
+            let zone = state.session.hit_zone(body_pt);
+            if zone == HitZone::Transparent {
+                return HTTRANSPARENT as LRESULT;
             }
+            if let Some(code) = win_resize::hit_test(
+                state.session.resizable(),
+                body_pt,
+                state.session.window_size(),
+            ) {
+                return code as LRESULT;
+            }
+            match zone {
+                HitZone::Caption => HTCAPTION as LRESULT,
+                _ => HTCLIENT as LRESULT,
+            }
+        }
+        WM_GETMINMAXINFO => {
+            if let Ok(state) = cell.try_borrow() {
+                win_resize::apply_min_size(
+                    lparam,
+                    state.session.min_size(),
+                    state.scale,
+                    state.shadow_margin_dip(),
+                );
+            }
+            0
+        }
+        WM_ENTERSIZEMOVE | WM_EXITSIZEMOVE => {
+            if let Ok(mut state) = cell.try_borrow_mut() {
+                state.in_user_resize = msg == WM_ENTERSIZEMOVE;
+            }
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         WM_MOUSEMOVE => {
             let (x, y) = unpack_xy(lparam);
@@ -240,6 +270,11 @@ pub(crate) unsafe extern "system" fn wnd_proc<A: MakoApp>(
             0
         }
         WM_SIZE => {
+            if let Ok(state) = cell.try_borrow()
+                && state.resizing_sync
+            {
+                return 0;
+            }
             if wparam == SIZE_MINIMIZED {
                 if let Ok(mut state) = cell.try_borrow_mut() {
                     state.policy.set_minimized(true);
@@ -247,10 +282,30 @@ pub(crate) unsafe extern "system" fn wnd_proc<A: MakoApp>(
                 }
             } else if wparam == SIZE_RESTORED {
                 clear_window_region(hwnd);
+                let mut user_resize = false;
                 if let Ok(mut state) = cell.try_borrow_mut() {
                     state.policy.set_minimized(false);
                     state.force_full_present = true;
                     state.needs_present = true;
+                    if state.in_user_resize {
+                        let width = (lparam & 0xFFFF) as i32;
+                        let height = ((lparam >> 16) & 0xFFFF) as i32;
+                        let body = win_resize::body_size_from_client(
+                            width,
+                            height,
+                            state.scale,
+                            state.shadow_margin_dip(),
+                        );
+                        state.session.set_window_size(body);
+                        state.resizing_sync = true;
+                        user_resize = true;
+                    }
+                }
+                if user_resize {
+                    crate::win_present::commit_present(cell);
+                    if let Ok(mut state) = cell.try_borrow_mut() {
+                        state.resizing_sync = false;
+                    }
                 }
             }
             0

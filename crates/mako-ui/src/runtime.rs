@@ -211,6 +211,21 @@ impl<A: MakoApp> UiSession<A> {
         self.window_size
     }
 
+    /// Whether the app opts into edge-drag window resizing.
+    pub fn resizable(&self) -> bool {
+        self.app.resizable()
+    }
+
+    /// Minimum body size in DIPs for user resizing.
+    pub fn min_size(&self) -> Size {
+        self.app.min_size()
+    }
+
+    /// True after `set_window_size` until the session is replaced.
+    pub fn is_user_resized(&self) -> bool {
+        self.user_resized
+    }
+
     pub fn sidebar_scroll(&self) -> f32 {
         self.anim.scroll_y.value
     }
@@ -284,7 +299,6 @@ impl<A: MakoApp> UiSession<A> {
 
     pub fn set_theme(&mut self, id: ThemeId) {
         self.theme = ThemeSpec::resolve(id, self.theme.mode, self.theme.quality);
-        self.user_resized = false;
         self.relayout_with_snap(true);
     }
 
@@ -330,7 +344,6 @@ impl<A: MakoApp> UiSession<A> {
                 other => self.pending_commands.push(other),
             }
         }
-        self.user_resized = false;
         self.relayout_with_snap(theme_changed);
     }
 
@@ -424,7 +437,14 @@ impl<A: MakoApp> UiSession<A> {
 
         let sb_t = self.anim.sidebar_t.value;
         let req = self.user_resized.then_some(self.window_size);
-        let tree = resolve_tree(&root, &self.theme, req, self.anim.scroll_y.value, sb_t);
+        let tree = resolve_tree(
+            &root,
+            &self.theme,
+            req,
+            self.anim.scroll_y.value,
+            sb_t,
+            self.min_size(),
+        );
         self.anim.clamp_scroll(tree.sidebar_max_scroll);
 
         // When sidebar_t is driving width, snap win_w directly to the spring-solved tree width so
@@ -457,7 +477,14 @@ impl<A: MakoApp> UiSession<A> {
         }
         let sb_t = self.anim.sidebar_t.value;
         let req = self.user_resized.then_some(self.window_size);
-        let tree = resolve_tree(&root, &self.theme, req, self.anim.scroll_y.value, sb_t);
+        let tree = resolve_tree(
+            &root,
+            &self.theme,
+            req,
+            self.anim.scroll_y.value,
+            sb_t,
+            self.min_size(),
+        );
         self.anim.clamp_scroll(tree.sidebar_max_scroll);
         if self.anim.sidebar_t.is_moving() {
             self.anim.set_target_window_size(tree.window_size, true);

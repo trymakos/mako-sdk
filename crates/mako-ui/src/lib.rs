@@ -70,6 +70,16 @@ pub trait MakoApp {
     /// Window title shown in native chrome and classic titlebars.
     fn title(&self, locale: Locale) -> String;
 
+    /// Whether the user may resize the window by dragging its edges.
+    fn resizable(&self) -> bool {
+        false
+    }
+
+    /// Minimum body size in DIPs enforced while the user resizes the window.
+    fn min_size(&self) -> Size {
+        Size::new(240.0, 160.0)
+    }
+
     /// Pure state transition; `now_unix_s` is the session clock, which tests can inject.
     /// Returns optional side-effect commands (clipboard, theme switch, quit).
     fn update(&mut self, message: Self::Message, now_unix_s: i64) -> Vec<Command>;

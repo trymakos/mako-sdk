@@ -1,4 +1,4 @@
-use mako_core::{ColorMode, Edges, Locale, QualityTier, ThemeId};
+use mako_core::{ColorMode, Edges, Locale, QualityTier, Size, ThemeId};
 use mako_theme::ButtonRole;
 use mako_ui::{
     Align, Command, Element, FontWeight, Label, LayoutStyle, MakoApp, ViewContext, WindowScaffold,
@@ -55,6 +55,14 @@ impl MakoApp for SettingsGateApp {
 
     fn title(&self, locale: Locale) -> String {
         strings(locale).app_title.to_string()
+    }
+
+    fn resizable(&self) -> bool {
+        true
+    }
+
+    fn min_size(&self) -> Size {
+        Size::new(600.0, 260.0)
     }
 
     fn update(&mut self, message: Msg, _now_unix_s: i64) -> Vec<Command> {

@@ -71,6 +71,14 @@ impl<A: MakoApp> TestHarness<A> {
         self.session.window_size()
     }
 
+    pub fn set_window_size(&mut self, size: Size) {
+        self.session.set_window_size(size);
+    }
+
+    pub fn is_user_resized(&self) -> bool {
+        self.session.is_user_resized()
+    }
+
     pub fn header_rect(&self) -> Rect {
         self.session.resolved_tree().header_rect
     }

@@ -19,6 +19,8 @@ mod win_popup;
 mod win_present;
 #[cfg(windows)]
 mod win_proc;
+#[cfg(windows)]
+mod win_resize;
 
 use mako_core::{ColorMode, Locale, QualityTier, ThemeId};
 use mako_ui::MakoApp;

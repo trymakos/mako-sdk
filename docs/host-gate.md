@@ -137,3 +137,18 @@ B3a's code is now in the SDK. **The gate verdict does not change yet**: B3b (tex
 - `ListRow` sidebar rows (Settings navigation) are deliberately absent from the tree, so pane navigation is not yet screen-reader accessible; designing that role belongs with the B4 control set.
 - IME/text input and resize/dialogs are B3b/B3c and are untouched so far.
 - The calculator still pins `v0.2.0`; no new SDK tag was cut.
+
+## B3c resize implementation (2026-12-29, dialogs still pending)
+
+The **resize** half of B3c is now implemented; native file dialogs are not.
+
+- **App/layout policy:** `MakoApp::resizable()` defaults to `false`; `MakoApp::min_size()` defaults to 240×160 DIPs. `SettingsGateApp` opts in at 600×260 DIPs. A user-requested size is clamped to the app minimum instead of the preferred content size, and `UiSession` keeps `user_resized` across `dispatch` and theme changes.
+- **Windows host:** `WS_THICKFRAME` is added only for resizable apps. `WM_NCCALCSIZE` is handled before the `GWLP_USERDATA` early-return — otherwise the class-creation call fell through to `DefWindowProc` and left a 7 px invisible frame (observed and fixed). A 6-DIP edge/corner hit test runs inside the rounded silhouette; `WM_GETMINMAXINFO` converts the app minimum plus shadow margin and DPI; `WM_ENTERSIZEMOVE`/`WM_EXITSIZEMOVE` gate user resizing; `WM_SIZE` converts client pixels to body DIPs, updates the session and presents synchronously with a reentrancy guard. Work-area clamping and right-edge anchoring are disabled while the user owns the size.
+- **Tests:** workspace **67 tests pass**; new tests cover layout min/persistence (3), Win32 hit-test/min-size/client-size conversion (3), plus the existing accessibility and idle sets.
+- **Scripted host probe** (release `mako-settings-validator.exe`, Windows 11, 96 DPI): `WS_THICKFRAME` present; client rect equals window rect (668×313); `WM_NCHITTEST` gives left=10, right=11, top=12, bottom=15, centre=1; `WM_ENTERSIZEMOVE` + grow to 748×353 stays 748×353; a 100×100 request clamps to 640×300 (600×260 body + 40 shadow); after a UIA Invoke the toggle changed to `Ativado` and the size remained 640×300; the process stayed alive.
+
+### Still open for B3c
+
+- **Physical mouse drag/visual check:** only the scripted `WM_ENTERSIZEMOVE`/`SetWindowPos` path was exercised, not a real modal drag; corner drags at 100/125/150/200% DPI and DWM frame/double-shadow are unverified. CUA approval timed out, so no screenshot/manual drag was taken. A foreground human check is required before calling B3c closed.
+- **Native dialogs:** the `GetOpenFileNameW`/`GetSaveFileNameW` command API and host routing are not implemented yet.
+- The gate remains **NO-GO** for rich-app migration until B3b, dialogs and the manual checks are complete.
