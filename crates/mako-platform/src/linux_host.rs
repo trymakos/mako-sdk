@@ -68,7 +68,7 @@ impl<A: MakoApp> LinuxHost<A> {
                 }
                 Command::RequestPaste => {
                     if let Some(text) = self.clipboard.as_mut().and_then(|cb| cb.get_text().ok())
-                        && self.session.handle_paste(text)
+                        && self.session.handle_clipboard_text(text)
                     {
                         self.needs_redraw = true;
                     }

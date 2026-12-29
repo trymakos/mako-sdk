@@ -85,6 +85,9 @@ impl<A: MakoApp> UiSession<A> {
             self.dismiss_popup();
             return true;
         }
+        if self.focus_text_field_at(point) {
+            return true;
+        }
         if let Some(traffic) = self.resolved_tree().hit_traffic_light(point) {
             let prev_p = self.pressed_button.take();
             self.pressed_traffic = Some(traffic);
@@ -185,6 +188,9 @@ impl<A: MakoApp> UiSession<A> {
                 }
                 _ => {}
             }
+        }
+        if self.active_popup.is_none() && self.handle_text_key(&event) {
+            return true;
         }
         if event.key == Key::Tab
             && !event.modifiers.ctrl

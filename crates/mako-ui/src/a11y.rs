@@ -11,6 +11,7 @@ use mako_theme::ButtonRole;
 use crate::MakoApp;
 use crate::resolved::{ResolvedKind, ResolvedNode, ResolvedTree};
 use crate::runtime::UiSession;
+use crate::text_field::{FieldEditView, char_len};
 
 /// Stable root node id (AccessKit's `NodeId(1)` convention).
 pub const A11Y_ROOT_NODE_ID: u64 = 1;
@@ -21,6 +22,8 @@ pub enum A11yRole {
     Window,
     Label,
     Button,
+    TextInput,
+    TextRun,
 }
 
 /// Action accepted by an accessibility node.
@@ -28,6 +31,8 @@ pub enum A11yRole {
 pub enum A11yAction {
     Click,
     Focus,
+    SetValue,
+    SetTextSelection,
 }
 
 /// One node in an accessibility snapshot. `bounds` are body DIPs excluding the shadow margin;
@@ -42,6 +47,8 @@ pub struct A11yNode {
     pub disabled: bool,
     pub actions: Vec<A11yAction>,
     pub children: Vec<u64>,
+    pub character_lengths: Vec<u8>,
+    pub selection: Option<(usize, usize)>,
 }
 
 /// Full accessibility snapshot of the current frame.
@@ -66,6 +73,14 @@ fn fnv1a(text: &str) -> u64 {
 
 fn button_node_id(id: &str) -> u64 {
     fnv1a(&format!("button:{id}")) | 2
+}
+
+pub(crate) fn text_input_node_id(id: &str) -> u64 {
+    fnv1a(&format!("text-input:{id}")) | 2
+}
+
+fn text_run_node_id(id: &str) -> u64 {
+    fnv1a(&format!("text-run:{id}")) | 2
 }
 
 fn label_node_id(id: Option<&str>, index: usize, text: &str) -> u64 {
@@ -117,6 +132,7 @@ pub(crate) fn build_snapshot<M: Clone>(
     title: &str,
     window_size: Size,
     focused: Option<&str>,
+    field_edit: Option<FieldEditView<'_>>,
 ) -> A11ySnapshot {
     let mut nodes = Vec::new();
     let mut children = Vec::new();
@@ -155,8 +171,63 @@ pub(crate) fn build_snapshot<M: Clone>(
                     disabled: *disabled,
                     actions,
                     children: Vec::new(),
+                    character_lengths: Vec::new(),
+                    selection: None,
                 });
                 children.push(node_id);
+            }
+            ResolvedKind::TextField {
+                id,
+                value,
+                placeholder,
+                ..
+            } => {
+                if !laid_out(node) || !visible(node, tree) {
+                    continue;
+                }
+                let input_id = text_input_node_id(id);
+                let run_id = text_run_node_id(id);
+                if !seen.insert(input_id) || !seen.insert(run_id) {
+                    continue;
+                }
+                let lengths = value.chars().map(|ch| ch.len_utf8() as u8).collect();
+                let selection = field_edit.filter(|edit| edit.field_id == id).map(|edit| {
+                    let len = char_len(value);
+                    (edit.anchor.min(len), edit.caret.min(len))
+                });
+                nodes.push(A11yNode {
+                    node_id: input_id,
+                    role: A11yRole::TextInput,
+                    label: if placeholder.is_empty() {
+                        id.clone()
+                    } else {
+                        placeholder.clone()
+                    },
+                    value: Some(value.clone()),
+                    bounds: node.rect,
+                    disabled: false,
+                    actions: vec![
+                        A11yAction::Focus,
+                        A11yAction::SetValue,
+                        A11yAction::SetTextSelection,
+                    ],
+                    children: vec![run_id],
+                    character_lengths: Vec::new(),
+                    selection,
+                });
+                nodes.push(A11yNode {
+                    node_id: run_id,
+                    role: A11yRole::TextRun,
+                    label: String::new(),
+                    value: Some(value.clone()),
+                    bounds: node.rect,
+                    disabled: false,
+                    actions: Vec::new(),
+                    children: Vec::new(),
+                    character_lengths: lengths,
+                    selection: None,
+                });
+                children.push(input_id);
             }
             ResolvedKind::Label { id, text, .. } => {
                 if text.is_empty() || !laid_out(node) || !visible(node, tree) {
@@ -175,6 +246,8 @@ pub(crate) fn build_snapshot<M: Clone>(
                     disabled: false,
                     actions: Vec::new(),
                     children: Vec::new(),
+                    character_lengths: Vec::new(),
+                    selection: None,
                 });
                 children.push(node_id);
             }
@@ -192,10 +265,18 @@ pub(crate) fn build_snapshot<M: Clone>(
         disabled: false,
         actions: Vec::new(),
         children: children.clone(),
+        character_lengths: Vec::new(),
+        selection: None,
     };
     let focus = focused
-        .map(button_node_id)
-        .filter(|id| children.contains(id))
+        .and_then(|id| {
+            let button = button_node_id(id);
+            if children.contains(&button) {
+                return Some(button);
+            }
+            let input = text_input_node_id(id);
+            children.contains(&input).then_some(input)
+        })
         .unwrap_or(root_id);
     let mut all = Vec::with_capacity(nodes.len() + 1);
     all.push(root);
@@ -216,6 +297,7 @@ impl<A: MakoApp> UiSession<A> {
             &self.title(),
             self.window_size(),
             self.focus_id.as_deref(),
+            self.field_edit_view(),
         )
     }
 
@@ -224,24 +306,27 @@ impl<A: MakoApp> UiSession<A> {
         self.focus_id.as_deref()
     }
 
-    pub(crate) fn focusable_buttons(&self) -> Vec<String> {
+    pub(crate) fn focusable_ids(&self) -> Vec<String> {
         let tree = self.resolved_tree();
         let mut ids = Vec::new();
         for node in &tree.nodes {
-            let ResolvedKind::Button {
-                id,
-                role,
-                disabled,
-                opens_menu,
-                ..
-            } = &node.kind
-            else {
-                continue;
+            let id = match &node.kind {
+                ResolvedKind::Button {
+                    id,
+                    role,
+                    disabled,
+                    opens_menu,
+                    ..
+                } => {
+                    if *disabled || !button_is_exposed(node, tree, *role, opens_menu.is_some()) {
+                        continue;
+                    }
+                    id
+                }
+                ResolvedKind::TextField { id, .. } if laid_out(node) && visible(node, tree) => id,
+                _ => continue,
             };
-            if *disabled
-                || !button_is_exposed(node, tree, *role, opens_menu.is_some())
-                || ids.iter().any(|seen| seen == id)
-            {
+            if ids.iter().any(|seen| seen == id) {
                 continue;
             }
             ids.push(id.clone());
@@ -250,17 +335,18 @@ impl<A: MakoApp> UiSession<A> {
     }
 
     pub(crate) fn prune_focus(&mut self) {
-        let Some(focus) = self.focus_id.as_deref() else {
-            return;
-        };
-        if !self.focusable_buttons().iter().any(|id| id == focus) {
+        if let Some(focus) = self.focus_id.clone()
+            && !self.focusable_ids().iter().any(|id| id == &focus)
+        {
             self.focus_id = None;
         }
+        self.sync_text_edit_with_focus();
     }
 
-    /// Moves keyboard focus to the next/previous exposed button and returns whether focus is set.
+    /// Moves keyboard focus to the next/previous focusable control and returns whether focus is set.
     pub(crate) fn move_focus(&mut self, forward: bool) -> bool {
-        let ids = self.focusable_buttons();
+        self.finish_ime_composition();
+        let ids = self.focusable_ids();
         if ids.is_empty() {
             return false;
         }
@@ -277,6 +363,7 @@ impl<A: MakoApp> UiSession<A> {
             None => ids.len() - 1,
         };
         self.focus_id = Some(ids[next].clone());
+        self.sync_text_edit_with_focus();
         true
     }
 
@@ -334,21 +421,40 @@ impl<A: MakoApp> UiSession<A> {
                 && visible(node, self.resolved_tree()))
             .then(|| (id.clone(), on_press.clone()))
         });
-        match action {
-            A11yAction::Click => {
-                let Some((_, message)) = target else {
-                    return false;
-                };
-                self.dispatch(message);
-                true
-            }
-            A11yAction::Focus => {
-                let Some((id, _)) = target else {
-                    return false;
-                };
-                self.focus_id = Some(id);
-                true
-            }
+        if let Some((id, message)) = target {
+            return match action {
+                A11yAction::Click => {
+                    self.dispatch(message);
+                    true
+                }
+                A11yAction::Focus => {
+                    self.finish_ime_composition();
+                    self.focus_id = Some(id);
+                    self.sync_text_edit_with_focus();
+                    true
+                }
+                _ => false,
+            };
         }
+        let field = self
+            .resolved_tree()
+            .nodes
+            .iter()
+            .find_map(|node| match &node.kind {
+                ResolvedKind::TextField { id, .. } if text_input_node_id(id) == node_id => {
+                    Some(id.clone())
+                }
+                _ => None,
+            });
+        let Some(id) = field else {
+            return false;
+        };
+        if !matches!(action, A11yAction::Click | A11yAction::Focus) {
+            return false;
+        }
+        self.finish_ime_composition();
+        self.focus_id = Some(id);
+        self.sync_text_edit_with_focus();
+        true
     }
 }

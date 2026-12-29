@@ -240,7 +240,7 @@ fn drain_commands<A: MakoApp>(cell: &RefCell<WinHostState<A>>) {
             Command::RequestPaste => {
                 if let Some(text) = read_clipboard_text() {
                     let mut state = cell.borrow_mut();
-                    if state.session.handle_paste(text) {
+                    if state.session.handle_clipboard_text(text) {
                         state.needs_present = true;
                     }
                 }

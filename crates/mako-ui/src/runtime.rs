@@ -11,6 +11,7 @@ use crate::paint::{PaintList, compute_dirty_rects};
 use crate::paint_build::{InteractionState, build_paint_list};
 use crate::popup_paint::build_popup_paint_list;
 use crate::resolved::{MenuGeometry, ResolvedTree, resolve_popup};
+use crate::text_field::TextEditState;
 use crate::{MakoApp, ViewContext};
 
 /// Output produced when rendering a frame through `UiSession`.
@@ -55,6 +56,7 @@ pub struct UiSession<A: MakoApp> {
     pub(crate) active_popup: Option<ActivePopup<A::Message>>,
     pub(crate) hovered_menu_row: Option<usize>,
     pub(crate) focus_id: Option<String>,
+    pub(crate) text_edit: Option<TextEditState>,
     last_tree: Option<ResolvedTree<A::Message>>,
     last_paint: Option<PaintList>,
     pub(crate) pending_commands: Vec<Command>,
@@ -89,6 +91,7 @@ impl<A: MakoApp> UiSession<A> {
             active_popup: None,
             hovered_menu_row: None,
             focus_id: None,
+            text_edit: None,
             last_tree: None,
             last_paint: None,
             pending_commands: Vec::new(),
@@ -356,7 +359,6 @@ impl<A: MakoApp> UiSession<A> {
             self.open_menu()
         };
         let tree = self.resolved_tree();
-        let live_size = self.window_size;
         let state = InteractionState {
             active_window: self.active_window,
             hovered_button: self.hovered_button.as_deref(),
@@ -366,9 +368,10 @@ impl<A: MakoApp> UiSession<A> {
             inline_popup,
             hovered_menu_row: self.hovered_menu_row,
             anim: &self.anim,
-            live_window_size: live_size,
+            live_window_size: self.window_size,
             sidebar_t: self.anim.sidebar_t.value,
             focused_button: self.focus_id.as_deref(),
+            field_edit: self.field_edit_view(),
         };
         let paint_list = build_paint_list(tree, &self.theme, &state);
         let dirty_rects = compute_dirty_rects(self.last_paint.as_ref(), &paint_list);

@@ -14,6 +14,8 @@ mod win_dib;
 #[cfg(windows)]
 mod win_host;
 #[cfg(windows)]
+mod win_ime;
+#[cfg(windows)]
 mod win_keys;
 #[cfg(windows)]
 mod win_popup;

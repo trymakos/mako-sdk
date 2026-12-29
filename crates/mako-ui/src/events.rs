@@ -131,6 +131,10 @@ pub enum Key {
     Tab,
     ArrowUp,
     ArrowDown,
+    ArrowLeft,
+    ArrowRight,
+    Home,
+    End,
 }
 
 /// Keyboard press event passed to `MakoApp::on_key`.

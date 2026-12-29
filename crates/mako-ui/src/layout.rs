@@ -149,6 +149,31 @@ impl<M: Clone> TreeBuilder<M> {
                 ));
                 id
             }
+            Element::TextField(field) => {
+                let mut style = convert_style(field.style);
+                if style.size.width == Dimension::auto() {
+                    style.size.width = length(240.0);
+                }
+                if style.size.height == Dimension::auto() {
+                    style.size.height = length(34.0);
+                }
+                if sb {
+                    style.flex_shrink = 0.0;
+                }
+                let id = self.taffy.new_leaf(style).expect("taffy text field");
+                self.entries.push((
+                    id,
+                    sb,
+                    ResolvedKind::TextField {
+                        id: field.id.clone(),
+                        value: field.value.clone(),
+                        placeholder: field.placeholder.clone(),
+                        font_size: field.font_size,
+                        on_change: field.on_change,
+                    },
+                ));
+                id
+            }
             Element::Label(lbl) => {
                 let mut style = convert_style(lbl.style);
                 if sb {
@@ -331,7 +356,9 @@ pub fn resolve_tree<M: Clone>(
         ResolvedKind::Panel { .. } => 2,
         ResolvedKind::Container { .. } => 3,
         ResolvedKind::Divider => 4,
-        ResolvedKind::Button { .. } | ResolvedKind::Label { .. } => 5,
+        ResolvedKind::Button { .. }
+        | ResolvedKind::Label { .. }
+        | ResolvedKind::TextField { .. } => 5,
     });
 
     ResolvedTree {

@@ -111,6 +111,17 @@ pub struct Button<M> {
     pub on_press: M,
 }
 
+/// Single-line editable text field. `on_change` receives the complete new value.
+#[derive(Debug, Clone)]
+pub struct TextField<M> {
+    pub id: String,
+    pub value: String,
+    pub placeholder: String,
+    pub font_size: f32,
+    pub style: LayoutStyle,
+    pub on_change: fn(String) -> M,
+}
+
 /// Text label element.
 #[derive(Debug, Clone)]
 pub struct Label {
@@ -143,6 +154,7 @@ pub enum Element<M> {
     Stack(Stack<M>),
     Grid(Grid<M>),
     Button(Button<M>),
+    TextField(TextField<M>),
     Label(Label),
     Panel(Panel<M>),
     Divider,
@@ -204,6 +216,22 @@ impl<M> Element<M> {
             opens_menu: None,
             style: LayoutStyle::default(),
             on_press,
+        }
+    }
+
+    pub fn text_field(
+        id: impl Into<String>,
+        value: impl Into<String>,
+        placeholder: impl Into<String>,
+        on_change: fn(String) -> M,
+    ) -> TextField<M> {
+        TextField {
+            id: id.into(),
+            value: value.into(),
+            placeholder: placeholder.into(),
+            font_size: 14.0,
+            style: LayoutStyle::default(),
+            on_change,
         }
     }
 
@@ -335,6 +363,22 @@ impl<M> Button<M> {
 
     pub fn into_element(self) -> Element<M> {
         Element::Button(self)
+    }
+}
+
+impl<M> TextField<M> {
+    pub fn style(mut self, style: LayoutStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    pub fn font_size(mut self, size: f32) -> Self {
+        self.font_size = size;
+        self
+    }
+
+    pub fn into_element(self) -> Element<M> {
+        Element::TextField(self)
     }
 }
 

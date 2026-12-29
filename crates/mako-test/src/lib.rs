@@ -148,6 +148,11 @@ impl<A: MakoApp> TestHarness<A> {
         assert!(self.session.handle_left_up(center), "left up on `{id}`");
     }
 
+    pub fn click_at(&mut self, point: Point) {
+        let _ = self.session.handle_left_down(point);
+        let _ = self.session.handle_left_up(point);
+    }
+
     pub fn right_click_at(&mut self, point: Point) {
         assert!(
             self.session.handle_right_click(point),
@@ -213,11 +218,36 @@ impl<A: MakoApp> TestHarness<A> {
     }
 
     pub fn paste(&mut self, text: impl Into<String>) {
-        let _ = self.session.handle_paste(text.into());
+        let _ = self.session.handle_clipboard_text(text.into());
+    }
+
+    pub fn set_ime_preedit(&mut self, text: impl Into<String>) -> bool {
+        self.session.set_ime_preedit(text.into())
+    }
+
+    pub fn commit_ime_text(&mut self, text: impl Into<String>) -> bool {
+        let text = text.into();
+        self.session.commit_ime_text(&text)
+    }
+
+    pub fn cancel_ime_preedit(&mut self) -> bool {
+        self.session.cancel_ime_preedit()
+    }
+
+    pub fn ime_preedit(&self) -> Option<&str> {
+        self.session.ime_preedit()
     }
 
     pub fn handle_file_result(&mut self, id: &str, path: Option<String>) -> bool {
         self.session.handle_file_result(id, path)
+    }
+
+    pub fn a11y_set_value(&mut self, node_id: u64, value: &str) -> bool {
+        self.session.a11y_set_value(node_id, value)
+    }
+
+    pub fn a11y_set_text_selection(&mut self, node_id: u64, anchor: usize, focus: usize) -> bool {
+        self.session.a11y_set_text_selection(node_id, anchor, focus)
     }
 
     pub fn render(&mut self) -> FrameOutput {

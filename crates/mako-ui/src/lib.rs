@@ -17,10 +17,12 @@ mod resolved;
 mod runtime;
 mod scaffold;
 mod style;
+mod text_field;
+mod text_field_paint;
 
 pub use a11y::{A11Y_ROOT_NODE_ID, A11yAction, A11yNode, A11yRole, A11ySnapshot};
 pub use element::{
-    Align, Button, Element, Grid, Justify, Label, LayoutStyle, Panel, Stack, StackDir,
+    Align, Button, Element, Grid, Justify, Label, LayoutStyle, Panel, Stack, StackDir, TextField,
     WindowScaffold,
 };
 pub use events::{

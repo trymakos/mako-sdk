@@ -36,6 +36,13 @@ pub enum ResolvedKind<M> {
         opens_menu: Option<ContextMenu<M>>,
         on_press: M,
     },
+    TextField {
+        id: String,
+        value: String,
+        placeholder: String,
+        font_size: f32,
+        on_change: fn(String) -> M,
+    },
     Label {
         id: Option<String>,
         text: String,
@@ -139,6 +146,7 @@ impl<M: Clone> ResolvedTree<M> {
     pub fn rect_by_id(&self, target: &str) -> Option<Rect> {
         self.nodes.iter().find_map(|node| match &node.kind {
             ResolvedKind::Button { id, .. } if id == target => Some(node.rect),
+            ResolvedKind::TextField { id, .. } if id == target => Some(node.rect),
             ResolvedKind::Label { id: Some(id), .. } if id == target => Some(node.rect),
             ResolvedKind::Container { id: Some(id) } if id == target => Some(node.rect),
             _ => None,

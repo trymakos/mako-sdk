@@ -8,8 +8,8 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use accesskit::{
-    Action, ActionHandler, ActionRequest, ActivationHandler, Node, NodeId, Rect as AkRect, Role,
-    TreeId, TreeInfo, TreeUpdate,
+    Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, Node, NodeId,
+    Rect as AkRect, Role, TextPosition, TextSelection, TreeId, TreeInfo, TreeUpdate,
 };
 use accesskit_windows::{HWND as AkHwnd, QueuedEvents, SubclassingAdapter};
 use mako_core::Size;
@@ -155,18 +155,33 @@ pub(crate) fn drain_actions<A: MakoApp>(session: &mut UiSession<A>, hwnd: HWND) 
     };
     let mut changed = false;
     for request in requests {
-        if matches!(request.action, Action::Focus) {
-            // SAFETY: Runs on our UI thread and gives keyboard focus to our own window.
-            unsafe {
-                SetFocus(hwnd);
+        match request.action {
+            Action::Click => {
+                changed |= session.perform_a11y_action(request.target_node.0, A11yAction::Click);
             }
+            Action::Focus => {
+                // SAFETY: Runs on our UI thread and gives keyboard focus to our own window.
+                unsafe {
+                    SetFocus(hwnd);
+                }
+                changed |= session.perform_a11y_action(request.target_node.0, A11yAction::Focus);
+            }
+            Action::SetValue => {
+                if let Some(ActionData::Value(value)) = request.data {
+                    changed |= session.a11y_set_value(request.target_node.0, value.as_ref());
+                }
+            }
+            Action::SetTextSelection => {
+                if let Some(ActionData::SetTextSelection(selection)) = request.data {
+                    changed |= session.a11y_set_text_selection(
+                        request.target_node.0,
+                        selection.anchor.character_index,
+                        selection.focus.character_index,
+                    );
+                }
+            }
+            _ => {}
         }
-        let action = match request.action {
-            Action::Click => A11yAction::Click,
-            Action::Focus => A11yAction::Focus,
-            _ => continue,
-        };
-        changed |= session.perform_a11y_action(request.target_node.0, action);
     }
     changed
 }
@@ -203,6 +218,8 @@ fn build_update(snapshot: &A11ySnapshot, scale: f32, shadow_margin: f32) -> Tree
             A11yRole::Window => Role::Window,
             A11yRole::Label => Role::Label,
             A11yRole::Button => Role::Button,
+            A11yRole::TextInput => Role::TextInput,
+            A11yRole::TextRun => Role::TextRun,
         };
         let mut ak_node = Node::new(role);
         match node.role {
@@ -212,6 +229,34 @@ fn build_update(snapshot: &A11ySnapshot, scale: f32, shadow_margin: f32) -> Tree
                 }
             }
             A11yRole::Window | A11yRole::Button => ak_node.set_label(node.label.as_str()),
+            A11yRole::TextInput => {
+                ak_node.set_label(node.label.as_str());
+                if let Some(value) = &node.value {
+                    ak_node.set_value(value.as_str());
+                }
+                if let Some((anchor, focus)) = node.selection
+                    && let Some(run) = node.children.first()
+                {
+                    ak_node.set_text_selection(TextSelection {
+                        anchor: TextPosition {
+                            node: NodeId(*run),
+                            character_index: anchor,
+                        },
+                        focus: TextPosition {
+                            node: NodeId(*run),
+                            character_index: focus,
+                        },
+                    });
+                }
+            }
+            A11yRole::TextRun => {
+                if let Some(value) = &node.value {
+                    ak_node.set_value(value.as_str());
+                }
+                if !node.character_lengths.is_empty() {
+                    ak_node.set_character_lengths(node.character_lengths.clone());
+                }
+            }
         }
         if node.disabled {
             ak_node.set_disabled();
@@ -229,6 +274,8 @@ fn build_update(snapshot: &A11ySnapshot, scale: f32, shadow_margin: f32) -> Tree
             ak_node.add_action(match action {
                 A11yAction::Click => Action::Click,
                 A11yAction::Focus => Action::Focus,
+                A11yAction::SetValue => Action::SetValue,
+                A11yAction::SetTextSelection => Action::SetTextSelection,
             });
         }
         nodes.push((NodeId(node.node_id), ak_node));
@@ -257,6 +304,8 @@ mod tests {
             disabled: false,
             actions: vec![],
             children: vec![],
+            character_lengths: vec![],
+            selection: None,
         };
         let bounds = bounds_for(&node, Size::new(232.0, 378.0), 1.5, 20.0);
         assert_eq!(
@@ -273,6 +322,8 @@ mod tests {
             disabled: false,
             actions: vec![],
             children: vec![],
+            character_lengths: vec![],
+            selection: None,
         };
         let bounds = bounds_for(&root, Size::new(232.0, 378.0), 1.5, 20.0);
         assert_eq!(

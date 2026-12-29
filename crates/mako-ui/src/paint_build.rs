@@ -8,6 +8,8 @@ use crate::paint::{PaintCmd, PaintList, TextAlign};
 use crate::paint_button::paint_button_node;
 use crate::popup_paint::append_popup_commands;
 use crate::resolved::{MenuGeometry, ResolvedKind, ResolvedTree};
+use crate::text_field::FieldEditView;
+use crate::text_field_paint::paint_text_field;
 
 pub(crate) struct InteractionState<'a, M> {
     pub active_window: bool,
@@ -21,6 +23,7 @@ pub(crate) struct InteractionState<'a, M> {
     pub live_window_size: Size,
     pub sidebar_t: f32,
     pub focused_button: Option<&'a str>,
+    pub field_edit: Option<FieldEditView<'a>>,
 }
 
 fn intersect_rect(a: Rect, b: Rect) -> Rect {
@@ -273,6 +276,16 @@ pub(crate) fn build_paint_list<M: Clone>(
                         color: p.accent,
                     });
                 }
+            }
+            ResolvedKind::TextField {
+                id,
+                value,
+                placeholder,
+                font_size,
+                ..
+            } => {
+                let edit = state.field_edit.filter(|edit| edit.field_id == id.as_str());
+                paint_text_field(&mut cmds, rect, value, placeholder, *font_size, edit, theme);
             }
             ResolvedKind::Label {
                 text,
