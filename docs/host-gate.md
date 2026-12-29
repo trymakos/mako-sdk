@@ -306,5 +306,14 @@ The resize and native-dialog halves of B3c are now implemented; live manual veri
   the window. Headless tests cover keyboard selection, submenu-first Escape/Left and pointer
   hover/click; workspace: **107 tests pass**. One submenu level is navigable, submenu shortcuts
   are display-only, and menu popups are not in the a11y tree (no UIA evidence).
-- Still open for B4: first-class ScrollView/Table, and the manual
+- **Read-only Table:** `Element::table(id, columns, rows)` builds a vertical `Stack` (id,
+  column widths, 2 px row gap) of a header row and data row stacks; each cell is a `Label`
+  carrying `TableCellMeta` (table id, row/col index, counts, header flag). `a11y_labels.rs`
+  maps header cells to `Role::ColumnHeader` and data cells to `Role::Cell`; `a11y_tables.rs`
+  groups them under a synthetic `Role::Table` node with one `Role::Row` per data row (cells
+  are removed from the window root, rows live under the table); Windows maps
+  Table/Row/Cell/ColumnHeader. Headless tests cover roles and nested grouping, shared column
+  geometry and painted cell text; workspace: **109 tests pass**. The Table is read-only: no
+  row selection, sorting or editing, and it has no live UIA example. ScrollView remains open.
+- Still open for B4: first-class ScrollView, and the manual
   checks recorded above.

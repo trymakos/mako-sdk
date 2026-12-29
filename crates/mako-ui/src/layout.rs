@@ -80,6 +80,10 @@ impl<M: Clone> TreeBuilder<M> {
                     ResolvedKind::List {
                         id: stack.id.clone().unwrap_or_default(),
                     }
+                } else if let Some(table_id) = &stack.table {
+                    ResolvedKind::Table {
+                        id: table_id.clone(),
+                    }
                 } else {
                     ResolvedKind::Container {
                         id: stack.id.clone(),
@@ -232,6 +236,7 @@ impl<M: Clone> TreeBuilder<M> {
                         fade_left: lbl.fade_left,
                         ellipsis: lbl.ellipsis,
                         quantized_sizes: lbl.quantized_sizes,
+                        table_cell: lbl.table_cell.clone(),
                     },
                 ));
                 id
@@ -390,7 +395,9 @@ pub fn resolve_tree<M: Clone>(
         ResolvedKind::SheetBackdrop => 6,
         ResolvedKind::Titlebar { .. } | ResolvedKind::SidebarFrame => 1,
         ResolvedKind::Panel { .. } => 2,
-        ResolvedKind::Container { .. } | ResolvedKind::List { .. } => 3,
+        ResolvedKind::Container { .. } | ResolvedKind::List { .. } | ResolvedKind::Table { .. } => {
+            3
+        }
         ResolvedKind::Divider => 4,
         ResolvedKind::Button { .. }
         | ResolvedKind::Label { .. }

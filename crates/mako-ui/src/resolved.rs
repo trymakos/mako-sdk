@@ -2,7 +2,7 @@ use mako_core::{Color, Point, Rect, Size};
 use mako_glass::sdf_continuous_rect;
 use mako_theme::{ButtonRole, SurfaceRole};
 
-use crate::element::ListItemMeta;
+use crate::element::{ListItemMeta, TableCellMeta};
 use crate::events::{
     ContextMenu, FontWeight, HitZone, IconKind, MenuItem, PopupAnchor, TrafficButton,
 };
@@ -70,8 +70,12 @@ pub enum ResolvedKind<M> {
         fade_left: f32,
         ellipsis: bool,
         quantized_sizes: Option<&'static [f32]>,
+        table_cell: Option<TableCellMeta>,
     },
     List {
+        id: String,
+    },
+    Table {
         id: String,
     },
     Container {

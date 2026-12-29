@@ -42,6 +42,7 @@ impl<M> Element<M> {
             style: LayoutStyle::default(),
             children,
             list: true,
+            table: None,
         }
     }
 }

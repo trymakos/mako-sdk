@@ -378,7 +378,9 @@ pub(crate) fn build_paint_list<M: Clone>(
                     quantized_sizes: *quantized_sizes,
                 });
             }
-            ResolvedKind::Container { .. } | ResolvedKind::List { .. } => {}
+            ResolvedKind::Container { .. }
+            | ResolvedKind::List { .. }
+            | ResolvedKind::Table { .. } => {}
         }
     }
 

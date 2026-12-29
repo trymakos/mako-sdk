@@ -4,8 +4,10 @@
 
 mod a11y;
 mod a11y_actions;
+mod a11y_labels;
 mod a11y_lists;
 mod a11y_sheet;
+mod a11y_tables;
 mod anim;
 mod controls;
 mod element;
@@ -28,6 +30,7 @@ mod shortcut;
 mod slider;
 mod style;
 mod switch;
+mod table;
 mod text_field;
 mod text_field_paint;
 mod tooltip;
@@ -36,7 +39,7 @@ mod window_scaffold;
 pub use a11y::{A11Y_ROOT_NODE_ID, A11yAction, A11yNode, A11yNumeric, A11yRole, A11ySnapshot};
 pub use element::{
     Align, Button, Element, Grid, Justify, Label, LayoutStyle, ListItemMeta, Panel, Stack,
-    StackDir, TextField, WindowScaffold,
+    StackDir, TableCellMeta, TextField, WindowScaffold,
 };
 pub use events::{
     Command, ContextMenu, FileDialogMode, FileDialogRequest, FileFilter, FontWeight, HitZone,

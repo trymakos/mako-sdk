@@ -32,6 +32,8 @@ pub struct Stack<M> {
     pub children: Vec<Element<M>>,
     /// When true, this stack is a semantic `List` container (see `Element::list`).
     pub list: bool,
+    /// When set, this stack is a semantic `Table` container with this id.
+    pub table: Option<String>,
 }
 
 /// Position of a button inside a semantic `List`.
@@ -40,6 +42,17 @@ pub struct ListItemMeta {
     pub list_id: String,
     pub index: usize,
     pub count: usize,
+}
+
+/// Position and role of a label used as a table cell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableCellMeta {
+    pub table_id: String,
+    pub row_index: usize,
+    pub col_index: usize,
+    pub row_count: usize,
+    pub col_count: usize,
+    pub header: bool,
 }
 
 /// Uniform CSS-Grid container backed by `taffy`.
@@ -110,6 +123,7 @@ pub struct Label {
     pub fade_left: f32,
     pub ellipsis: bool,
     pub quantized_sizes: Option<&'static [f32]>,
+    pub table_cell: Option<TableCellMeta>,
     pub style: LayoutStyle,
 }
 
@@ -145,6 +159,7 @@ impl<M> Element<M> {
             style: LayoutStyle::default(),
             children,
             list: false,
+            table: None,
         }
     }
 
@@ -155,6 +170,7 @@ impl<M> Element<M> {
             style: LayoutStyle::default(),
             children,
             list: false,
+            table: None,
         }
     }
 
@@ -377,6 +393,7 @@ impl Label {
             fade_left: 0.0,
             ellipsis: false,
             quantized_sizes: None,
+            table_cell: None,
             style: LayoutStyle::default(),
         }
     }

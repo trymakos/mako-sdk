@@ -9,7 +9,9 @@ use mako_core::{Rect, Size};
 use mako_theme::ButtonRole;
 
 use crate::MakoApp;
+use crate::a11y_labels::{button_accessible_name, label_a11y_node};
 use crate::a11y_lists::{group_list_items, list_a11y_node, resolve_focus};
+use crate::a11y_tables::{TableCellInfo, group_tables, table_a11y_node};
 use crate::resolved::{ResolvedKind, ResolvedNode, ResolvedTree};
 use crate::runtime::UiSession;
 use crate::text_field::{FieldEditView, char_len};
@@ -27,6 +29,10 @@ pub enum A11yRole {
     List,
     ListItem,
     Dialog,
+    Table,
+    Row,
+    Cell,
+    ColumnHeader,
     Slider,
     Switch,
     RadioButton,
@@ -113,13 +119,6 @@ fn text_run_node_id(id: &str) -> u64 {
     fnv1a(&format!("text-run:{id}")) | 2
 }
 
-fn label_node_id(id: Option<&str>, index: usize, text: &str) -> u64 {
-    match id {
-        Some(id) => fnv1a(&format!("label:{id}")) | 2,
-        None => fnv1a(&format!("label:{index}:{text}")) | 2,
-    }
-}
-
 fn laid_out<M>(node: &ResolvedNode<M>) -> bool {
     node.rect.width > 0.0 && node.rect.height > 0.0
 }
@@ -138,20 +137,6 @@ fn button_is_exposed<M>(node: &ResolvedNode<M>, tree: &ResolvedTree<M>, opens_me
     !opens_menu && laid_out(node) && visible(node, tree)
 }
 
-fn button_accessible_name(label: &str, sublabel: Option<&str>, left_tag: Option<&str>) -> String {
-    let mut parts = Vec::new();
-    if let Some(tag) = left_tag {
-        parts.push(tag);
-    }
-    if !label.is_empty() {
-        parts.push(label);
-    }
-    if let Some(sub) = sublabel {
-        parts.push(sub);
-    }
-    parts.join(", ")
-}
-
 pub(crate) fn build_snapshot<M: Clone>(
     tree: &ResolvedTree<M>,
     title: &str,
@@ -167,6 +152,8 @@ pub(crate) fn build_snapshot<M: Clone>(
     let mut descriptions = Vec::new();
     let mut list_nodes: Vec<(String, u64)> = Vec::new();
     let mut list_items: Vec<(String, u64)> = Vec::new();
+    let mut table_nodes: Vec<(String, u64)> = Vec::new();
+    let mut table_cells: Vec<TableCellInfo> = Vec::new();
 
     for (index, node) in tree.nodes.iter().enumerate() {
         if tree
@@ -340,28 +327,25 @@ pub(crate) fn build_snapshot<M: Clone>(
                 ));
                 children.push(node_id);
             }
-            ResolvedKind::Label { id, text, .. } => {
+            ResolvedKind::Label {
+                id,
+                text,
+                table_cell,
+                ..
+            } => {
                 if text.is_empty() || !laid_out(node) || !visible(node, tree) {
                     continue;
                 }
-                let node_id = label_node_id(id.as_deref(), index, text);
-                if !seen.insert(node_id) {
+                let entry = label_a11y_node(id.as_deref(), text, node, index, table_cell.as_ref());
+                if !seen.insert(entry.node.node_id) {
                     continue;
                 }
-                nodes.push(A11yNode {
-                    node_id,
-                    role: A11yRole::Label,
-                    label: text.clone(),
-                    value: Some(text.clone()),
-                    bounds: node.rect,
-                    disabled: false,
-                    actions: Vec::new(),
-                    children: Vec::new(),
-                    selected: false,
-                    character_lengths: Vec::new(),
-                    selection: None,
-                });
-                children.push(node_id);
+                if let Some(cell) = entry.table_cell {
+                    table_cells.push(cell);
+                } else {
+                    children.push(entry.node.node_id);
+                }
+                nodes.push(entry.node);
             }
             ResolvedKind::List { id } if laid_out(node) && visible(node, tree) => {
                 let entry = list_a11y_node(node, id);
@@ -369,10 +353,17 @@ pub(crate) fn build_snapshot<M: Clone>(
                 children.push(entry.node_id);
                 nodes.push(entry);
             }
+            ResolvedKind::Table { id } if laid_out(node) && visible(node, tree) => {
+                let entry = table_a11y_node(node, id);
+                table_nodes.push((id.clone(), entry.node_id));
+                children.push(entry.node_id);
+                nodes.push(entry);
+            }
             _ => {}
         }
     }
 
+    group_tables(&mut nodes, &mut children, &table_nodes, &table_cells);
     group_list_items(&mut nodes, &mut children, &list_nodes, &list_items);
     if let Some(sheet) = &tree.sheet {
         crate::a11y_sheet::wrap_sheet_dialog(&mut nodes, &mut children, sheet.bounds);
