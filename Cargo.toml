@@ -26,6 +26,7 @@ mako-platform = { path = "crates/mako-platform" }
 mako-test = { path = "crates/mako-test" }
 taffy = { version = "0.17", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "content_size"] }
 fontdue = "0.9.5"
+flate2 = "1.1"
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 softbuffer = "0.4.8"
 arboard = { version = "3.7", default-features = false }
