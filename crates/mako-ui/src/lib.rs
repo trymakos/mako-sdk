@@ -38,6 +38,8 @@ pub struct ViewContext<'a> {
     pub theme: &'a ThemeSpec,
     pub locale: Locale,
     pub window_size: Size,
+    /// Session clock (Unix seconds), injected by the host or a test harness.
+    pub now_unix_s: i64,
 }
 
 impl<'a> ViewContext<'a> {
@@ -65,8 +67,9 @@ pub trait MakoApp {
     /// Window title shown in native chrome and classic titlebars.
     fn title(&self, locale: Locale) -> String;
 
-    /// Pure state transition; returns optional side-effect commands (clipboard, theme switch, quit).
-    fn update(&mut self, message: Self::Message) -> Vec<Command>;
+    /// Pure state transition; `now_unix_s` is the session clock, which tests can inject.
+    /// Returns optional side-effect commands (clipboard, theme switch, quit).
+    fn update(&mut self, message: Self::Message, now_unix_s: i64) -> Vec<Command>;
 
     /// Builds the declarative semantic element tree for the current state.
     fn view(&self, ctx: &ViewContext<'_>) -> Element<Self::Message>;

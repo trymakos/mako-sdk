@@ -4,6 +4,9 @@
 
 mod snapshot;
 
+/// Fixed clock used by the headless harness unless a test injects another value.
+pub const TEST_NOW_UNIX_S: i64 = 1_700_000_000;
+
 use std::path::Path;
 
 use mako_core::{
@@ -30,6 +33,7 @@ impl<A: MakoApp> TestHarness<A> {
             Locale::EnUs,
         );
         session.set_motion_preference(MotionPreference::Reduced);
+        session.set_now_unix_s(TEST_NOW_UNIX_S);
         Self { session }
     }
 
@@ -96,6 +100,14 @@ impl<A: MakoApp> TestHarness<A> {
 
     pub fn set_locale(&mut self, locale: Locale) {
         self.session.set_locale(locale);
+    }
+
+    pub fn set_now_unix_s(&mut self, now: i64) {
+        self.session.set_now_unix_s(now);
+    }
+
+    pub fn now_unix_s(&self) -> i64 {
+        self.session.now_unix_s()
     }
 
     pub fn rect(&self, id: &str) -> Rect {

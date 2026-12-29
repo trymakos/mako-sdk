@@ -76,6 +76,8 @@ fn pure_crates_forbid_unsafe_code() {
             if !content.contains("#![forbid(unsafe_code)]") {
                 missing.push(lib_rs.display().to_string());
             }
+        } else {
+            missing.push(format!("{} (missing)", lib_rs.display()));
         }
     }
     assert!(

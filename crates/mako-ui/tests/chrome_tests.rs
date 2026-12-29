@@ -24,7 +24,7 @@ impl MakoApp for DummyApp {
         "Demo".into()
     }
 
-    fn update(&mut self, message: Self::Message) -> Vec<Command> {
+    fn update(&mut self, message: Self::Message, _now_unix_s: i64) -> Vec<Command> {
         if message == Msg::Clicked || message == Msg::MenuPicked {
             self.clicks += 1;
         }

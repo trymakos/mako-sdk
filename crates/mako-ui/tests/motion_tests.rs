@@ -25,7 +25,7 @@ impl MakoApp for MotionApp {
         "Motion".into()
     }
 
-    fn update(&mut self, msg: Msg) -> Vec<Command> {
+    fn update(&mut self, msg: Msg, _now_unix_s: i64) -> Vec<Command> {
         match msg {
             Msg::ToggleSidebar => self.sidebar = !self.sidebar,
             Msg::ToggleWide => self.wide = !self.wide,

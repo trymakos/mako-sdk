@@ -1,4 +1,6 @@
-use mako_core::{ColorMode, Locale, MotionPreference, Point, QualityTier, Rect, Size, ThemeId};
+use mako_core::{
+    ColorMode, Locale, MotionPreference, Point, QualityTier, Rect, Size, ThemeId, now_unix_seconds,
+};
 use mako_theme::ThemeSpec;
 
 use crate::anim::UiAnimator;
@@ -37,6 +39,7 @@ pub struct UiSession<A: MakoApp> {
     pub(crate) app: A,
     theme: ThemeSpec,
     locale: Locale,
+    now_override: Option<i64>,
     window_size: Size,
     user_resized: bool,
     active_window: bool,
@@ -69,6 +72,7 @@ impl<A: MakoApp> UiSession<A> {
             app,
             theme,
             locale,
+            now_override: None,
             window_size: Size::ZERO,
             user_resized: false,
             active_window: true,
@@ -111,6 +115,18 @@ impl<A: MakoApp> UiSession<A> {
     pub fn set_locale(&mut self, locale: Locale) {
         self.locale = locale;
         self.relayout();
+    }
+
+    /// The session clock. Production uses the system clock; tests inject an override.
+    pub fn now_unix_s(&self) -> i64 {
+        self.now_override.unwrap_or_else(now_unix_seconds)
+    }
+
+    /// Injects a fixed clock (for tests) and re-renders the view with it.
+    pub fn set_now_unix_s(&mut self, now_unix_s: i64) {
+        self.now_override = Some(now_unix_s);
+        self.relayout();
+        self.invalidate_full_frame();
     }
 
     pub fn motion_preference(&self) -> MotionPreference {
@@ -295,7 +311,7 @@ impl<A: MakoApp> UiSession<A> {
     }
 
     pub fn dispatch(&mut self, msg: A::Message) {
-        let cmds = self.app.update(msg);
+        let cmds = self.app.update(msg, self.now_unix_s());
         let mut theme_changed = false;
         for cmd in cmds {
             match cmd {
@@ -377,6 +393,7 @@ impl<A: MakoApp> UiSession<A> {
             theme: &self.theme,
             locale: self.locale,
             window_size: self.window_size,
+            now_unix_s: self.now_unix_s(),
         };
         let mut root = self.app.view(&ctx);
         let mut want_sidebar_open = false;
@@ -422,6 +439,7 @@ impl<A: MakoApp> UiSession<A> {
             theme: &self.theme,
             locale: self.locale,
             window_size: self.window_size,
+            now_unix_s: self.now_unix_s(),
         };
         let mut root = self.app.view(&ctx);
         if let Element::WindowScaffold(ref mut sc) = root

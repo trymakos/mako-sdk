@@ -9,7 +9,8 @@ use mako_ui::{FontWeight, TextAlign};
 use crate::sdf::blend_premul_over;
 use crate::typeface::IpanemaFaces;
 
-const MAX_CACHED_GLYPHS: usize = 256;
+/// Bitmap budget for the glyph cache (font bytes are separate; the warm Regular subset stays).
+const MAX_GLYPH_BYTES: usize = 2 * 1024 * 1024;
 /// Baseline offset fraction for `MakoiPanema` cap-height centering inside a line box.
 const BASELINE_RATIO: f32 = 0.354;
 /// Gentle macOS-calibrated stem-darkening gamma (`mako/crates/mako-ui/src/text.rs`).
@@ -33,6 +34,7 @@ const CURVES: usize = 16;
 pub(crate) struct CachedGlyph {
     pub metrics: Metrics,
     pub bitmap: Vec<u8>,
+    last_used: u64,
 }
 
 /// Embedded `MakoiPanema` rasterizer with macOS ink calibration, quantized auto-scaling,
@@ -40,6 +42,8 @@ pub(crate) struct CachedGlyph {
 pub(crate) struct LazyFontCache {
     faces: IpanemaFaces,
     glyphs: HashMap<(FontWeight, char, u16), CachedGlyph>,
+    glyph_bytes: usize,
+    glyph_clock: u64,
     gamma_lut: [u8; 256],
 }
 
@@ -53,6 +57,8 @@ impl LazyFontCache {
         Self {
             faces: IpanemaFaces::new(),
             glyphs: HashMap::new(),
+            glyph_bytes: 0,
+            glyph_clock: 0,
             gamma_lut,
         }
     }
@@ -80,6 +86,12 @@ impl LazyFontCache {
         self.faces.trim_idle();
         self.glyphs.clear();
         self.glyphs.shrink_to_fit();
+        self.glyph_bytes = 0;
+    }
+
+    #[cfg(test)]
+    fn glyph_cache_bytes(&self) -> usize {
+        self.glyph_bytes
     }
 
     pub(crate) fn measure_text(&mut self, text: &str, weight: FontWeight, size_px: f32) -> f32 {
@@ -265,18 +277,52 @@ impl LazyFontCache {
     fn rasterize(&mut self, weight: FontWeight, ch: char, size_px: f32) -> Option<&CachedGlyph> {
         let px_key = size_px.round().clamp(8.0, 200.0) as u16;
         let key = (weight, ch, px_key);
-        if !self.glyphs.contains_key(&key) {
-            if self.glyphs.len() >= MAX_CACHED_GLYPHS {
-                self.glyphs.clear();
+        if self.glyphs.contains_key(&key) {
+            self.glyph_clock = self.glyph_clock.wrapping_add(1);
+            let tick = self.glyph_clock;
+            if let Some(glyph) = self.glyphs.get_mut(&key) {
+                glyph.last_used = tick;
             }
-            let font = self.faces.face_for(weight, ch)?;
-            let (metrics, mut bitmap) = font.rasterize(ch, f32::from(px_key));
-            for b in &mut bitmap {
-                *b = self.gamma_lut[usize::from(*b)];
-            }
-            self.glyphs.insert(key, CachedGlyph { metrics, bitmap });
+            return self.glyphs.get(&key);
         }
+        let font = self.faces.face_for(weight, ch)?;
+        let (metrics, mut bitmap) = font.rasterize(ch, f32::from(px_key));
+        for b in &mut bitmap {
+            *b = self.gamma_lut[usize::from(*b)];
+        }
+        self.insert_glyph(
+            key,
+            CachedGlyph {
+                metrics,
+                bitmap,
+                last_used: 0,
+            },
+        );
         self.glyphs.get(&key)
+    }
+
+    fn insert_glyph(&mut self, key: (FontWeight, char, u16), mut glyph: CachedGlyph) {
+        self.glyph_clock = self.glyph_clock.wrapping_add(1);
+        glyph.last_used = self.glyph_clock;
+        let bytes = glyph.bitmap.len();
+        if let Some(old) = self.glyphs.insert(key, glyph) {
+            self.glyph_bytes = self.glyph_bytes.saturating_sub(old.bitmap.len());
+        }
+        self.glyph_bytes += bytes;
+        while self.glyph_bytes > MAX_GLYPH_BYTES {
+            let Some(oldest) = self
+                .glyphs
+                .iter()
+                .min_by_key(|(_, glyph)| glyph.last_used)
+                .map(|(key, _)| *key)
+            else {
+                break;
+            };
+            let Some(removed) = self.glyphs.remove(&oldest) else {
+                break;
+            };
+            self.glyph_bytes = self.glyph_bytes.saturating_sub(removed.bitmap.len());
+        }
     }
 }
 
@@ -328,4 +374,78 @@ fn letter_curve(color: Color) -> Option<&'static [u8; 256]> {
     let strength = by(GREYS) * (1.0 - coloured) + by(COLOURS) * coloured;
     let n = (strength * CURVES as f32).round() as usize;
     n.checked_sub(1).map(|n| &ALL[n])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fontdue::Metrics;
+
+    #[test]
+    fn glyph_cache_stays_within_byte_budget_while_rasterizing() {
+        let mut cache = LazyFontCache::new();
+        for px in [200.0_f32, 180.0, 160.0, 140.0, 120.0] {
+            for ch in ('A'..='Z').chain('a'..='z').chain('0'..='9') {
+                let exists = cache.rasterize(FontWeight::Regular, ch, px).is_some();
+                if exists {
+                    let cached = cache.glyph_cache_bytes();
+                    assert!(
+                        cached <= MAX_GLYPH_BYTES,
+                        "cache exceeded 2 MiB: {cached} bytes after {ch}@{px}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn glyph_cache_evicts_least_recently_used_under_byte_budget() {
+        let mut cache = LazyFontCache::new();
+        let glyph = |byte: u8| CachedGlyph {
+            metrics: Metrics::default(),
+            bitmap: vec![byte; 200_000],
+            last_used: 0,
+        };
+        let key = |i: u32| {
+            (
+                FontWeight::Regular,
+                char::from_u32(0xE000 + i).unwrap(),
+                40u16,
+            )
+        };
+
+        for i in 0..20 {
+            cache.insert_glyph(key(i), glyph(i as u8));
+            assert!(cache.glyph_cache_bytes() <= MAX_GLYPH_BYTES);
+        }
+        assert!(cache.glyphs.len() <= 10);
+        assert!(cache.glyphs.contains_key(&key(10)));
+        assert!(cache.glyphs.contains_key(&key(19)));
+        assert!(!cache.glyphs.contains_key(&key(0)));
+
+        // Refreshing the oldest retained entry must keep it when one more glyph arrives.
+        cache.insert_glyph(key(10), glyph(10));
+        cache.insert_glyph(key(20), glyph(20));
+        assert!(cache.glyphs.contains_key(&key(10)));
+        assert!(!cache.glyphs.contains_key(&key(11)));
+        assert!(cache.glyphs.contains_key(&key(20)));
+        assert!(cache.glyph_cache_bytes() <= MAX_GLYPH_BYTES);
+    }
+
+    #[test]
+    fn release_idle_resets_glyph_cache_budget() {
+        let mut cache = LazyFontCache::new();
+        cache.insert_glyph(
+            (FontWeight::Regular, 'A', 40u16),
+            CachedGlyph {
+                metrics: Metrics::default(),
+                bitmap: vec![0; 512],
+                last_used: 0,
+            },
+        );
+        assert_eq!(cache.glyph_cache_bytes(), 512);
+        cache.release_idle();
+        assert_eq!(cache.glyph_cache_bytes(), 0);
+        assert!(cache.glyphs.is_empty());
+    }
 }

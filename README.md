@@ -16,7 +16,7 @@ License: **GNU General Public License v3.0** (`GPL-3.0-only`). See [LICENSE](LIC
 
 | Directory | Safety | Responsibility |
 | --- | --- | --- |
-| `crates/mako-core` | `#![forbid(unsafe_code)]` | Shared domain types, preferences, Quality Tiers, generic i18n engine |
+| `crates/mako-core` | `#![forbid(unsafe_code)]` | Shared domain types, preferences, Quality Tiers, `Locale`, and the clock helper; i18n catalogs stay app-local |
 | `crates/mako-theme` | `#![forbid(unsafe_code)]` | Style Engine, tokens, `ChromeLayout`, macOS-era themes |
 | `crates/mako-glass` | `#![forbid(unsafe_code)]` | Pure optical math and spring physics (refraction, SDF, springs) |
 | `crates/mako-ui` | `#![forbid(unsafe_code)]` | Declarative MVU engine, `taffy` layout, lazy text, `accesskit`, widgets & `ContextMenu` |

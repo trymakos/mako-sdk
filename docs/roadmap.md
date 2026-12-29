@@ -4,7 +4,7 @@ The SDK evolves **driven by real consumers** (never built in a vacuum).
 
 ## Phase 0 — Minimal Core (Pilot: `mako-calculator`)
 - [ ] Initialize Cargo workspace (`edition = "2024"`, `resolver = "3"`).
-- [ ] `mako-core`: `QualityTier`, `MotionPreference`, `ThemeId`, generic i18n foundation.
+- [ ] `mako-core`: `QualityTier`, `MotionPreference`, `ThemeId`, `Locale`, and the clock helper; i18n catalogs live in each app.
 - [ ] `mako-theme`: `ThemeSpec` with **2 contrasting themes** (*Golden Gate* and *macOS 10*).
 - [ ] `mako-ui`: `MakoApp` (MVU), `taffy` layout, lazy text, minimal widgets (`Stack`, `Grid`, `Button`, `Label`, `Panel`, `ContextMenu`), and layout-driven window resizing.
 - [ ] `mako-render-cpu`: `tiny-skia` + `softbuffer` dirty-rect backend with 0% CPU at idle.

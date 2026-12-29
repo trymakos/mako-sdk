@@ -243,6 +243,16 @@ pub enum Locale {
     PtBr,
 }
 
+/// Current UTC time as Unix seconds. This is the SDK's only wall-clock read; hosts and tests
+/// inject a fixed value through `UiSession::set_now_unix_s` when determinism is needed.
+pub fn now_unix_seconds() -> i64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
