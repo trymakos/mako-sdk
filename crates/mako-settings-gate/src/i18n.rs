@@ -28,6 +28,12 @@ pub struct Strings {
     pub tooltip_login: &'static str,
     pub tooltip_admin: &'static str,
     pub tooltip_dock_icon_size: &'static str,
+    pub dialog_button: &'static str,
+    pub dialog_title: &'static str,
+    pub dialog_none: &'static str,
+    pub dialog_selected: &'static str,
+    pub dialog_filter: &'static str,
+    pub dialog_cancelled: &'static str,
 }
 
 pub const EN_US: Strings = Strings {
@@ -56,6 +62,12 @@ pub const EN_US: Strings = Strings {
     tooltip_login: "Start Mako automatically when you sign in.",
     tooltip_admin: "Run Mako with administrator rights.",
     tooltip_dock_icon_size: "Choose the icon size used by the Dock.",
+    dialog_button: "Choose file…",
+    dialog_title: "Choose a file for the validator",
+    dialog_none: "No file selected.",
+    dialog_selected: "Selected file:",
+    dialog_filter: "Text files (*.txt)",
+    dialog_cancelled: "Selection cancelled.",
 };
 
 pub const PT_BR: Strings = Strings {
@@ -84,6 +96,12 @@ pub const PT_BR: Strings = Strings {
     tooltip_login: "Inicia o Mako automaticamente ao entrar no Windows.",
     tooltip_admin: "Executa o Mako com direitos de administrador.",
     tooltip_dock_icon_size: "Escolhe o tamanho dos ícones usado pelo Dock.",
+    dialog_button: "Escolher arquivo…",
+    dialog_title: "Escolha um arquivo para o validador",
+    dialog_none: "Nenhum arquivo selecionado.",
+    dialog_selected: "Arquivo selecionado:",
+    dialog_filter: "Arquivos de texto (*.txt)",
+    dialog_cancelled: "Seleção cancelada.",
 };
 
 pub const fn strings(locale: Locale) -> &'static Strings {

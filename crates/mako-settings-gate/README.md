@@ -28,14 +28,15 @@ What it proves today:
 - Tooltips on the general switches and Dock icon size slider (hover for buttons/switches, focus for sliders), with EN/PT help text and AccessKit descriptions.
 - Menu accelerators: shortcuts on `MenuItem::action(...).shortcut(...)` (`Ctrl+N`, `Ctrl+Shift+S`, `Del`, `⌘K`) dispatch actions from the window/button menus, open or closed, without stealing Ctrl+A/C/V/X from a focused text field.
 - Semantic `List` (`Element::list`): selectable rows with Up/Down/Home/End, pointer/Tab focus and a `List`/`ListItem` accessibility tree; verified headlessly and live through `examples/list_gate` (UIA `List`/`ListItem` + `SelectionItemPattern`, `Select` and focus+arrow). It is not yet used by the Settings panes.
-- The app opts into free user resizing (`resizable`/`min_size`); native dialog commands exist in the SDK but are not used by this slice.
+- The app opts into free user resizing (`resizable`/`min_size`).
+- Native file dialog from General (`Choose file…`): issues `Command::FileDialog` (open, `*.txt` filter); success and cancel update the selected-file label. Headless test covers the command and both results; live UIA opens the native dialog and cancels it (label reads “Seleção cancelada.”).
 
 What it does **not** yet prove (blocked by the host gate `docs/host-gate.md`):
 
 - Manual focus sessions and a physical drag at 125–200% DPI (the protocol and headless paths are tested).
 - Real IME composition (Microsoft Pinyin + a third-party IME); the reducer and Win32 `WM_IME_*` host exist but still need a manual IME pass.
 - Manual Narrator speech over the sidebar tabs/fields; the AccessKit `Tab`/`SelectionItemPattern`/`TextInput` tree is verified by UIAutomation.
-- Native dialogs are not exercised by this app.
+- Selecting a file inside the live native dialog was not automated; the dialog opens/cancels from Settings and the success/cancel result path is headless-tested, so interactive file selection remains a manual check.
 - First-class ScrollView/Table/Sheet widgets and menu submenus. `Slider`, `Switch`, `List` and control-attached Tooltips are first-class; segmented controls expose semantic RadioButton options. `List` is not used by the Settings panes yet; its live UIA evidence comes from `examples/list_gate`.
 
 This is a validator slice, not the production Settings app and not a closed Phase 1.

@@ -185,7 +185,7 @@ The resize and native-dialog halves of B3c are now implemented; live manual veri
 ### Still open for B3c
 
 - **Physical mouse drag/visual check:** only the scripted `WM_ENTERSIZEMOVE`/`SetWindowPos` path was exercised, not a real modal drag; corner drags at 100/125/150/200% DPI and DWM frame/double-shadow are unverified. CUA approval timed out, so no screenshot/manual drag was taken. A foreground human check is required before calling B3c closed.
-- **Native dialogs:** the API/command path is implemented and tested headlessly, but a real interactive open/cancel (owner HWND, focus, error path) was not run; CUA was unavailable. Manual check pending.
+- **Native dialogs:** the command path now runs in Settings: a live open shows the native `#32770` dialog and `WM_CLOSE` cancel returns to the app with `Seleção cancelada.`; selecting a file inside the live dialog was not automated (owner HWND/focus/error paths and DPI visual checks remain manual). Manual check pending.
 - The gate remains **NO-GO** for rich-app migration until B3b, dialogs and the manual checks are complete.
 
 ## B4 progress — accessible sidebar tabs (2026-12-29)
@@ -267,5 +267,14 @@ The resize and native-dialog halves of B3c are now implemented; live manual veri
   `WM_KEYDOWN` Down selected Medium and the label read `Selected: medium`; process alive.
   `SendKeys` alone did not move the selection in that run (foreground delivery), the posted
   key did. The example is not used by the Settings panes.
+- **Native dialog in the validator:** General now has `Choose file…`, which emits
+  `Command::FileDialog` (open, `*.txt` filter); `on_file_result` sets the selected path or a
+  cancelled state shown as `Selected file: …` / `Selection cancelled.`. Headless test covers
+  the command, success result and cancel. Live UIA: the button's `InvokePattern` opened a
+  visible `#32770` dialog titled `Escolha um arquivo para o validador` with `Edit` id 1148 and
+  `Button` `Abrir` id 1; `WM_CLOSE` cancelled it, the dialog closed, the main label read
+  `Seleção cancelada.`, and the process stayed alive. Selecting a file inside the live native
+  dialog was not automated (DirectUI/foreground limits); that interactive path remains a
+  manual check. Workspace: **100 tests pass**.
 - Still open for B4: first-class ScrollView/Table/Sheet, menu submenus, and the manual
   checks recorded above.

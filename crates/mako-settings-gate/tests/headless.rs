@@ -1,7 +1,7 @@
 use mako_core::{ColorMode, Point, QualityTier, ThemeId};
 use mako_settings_gate::app::{Section, SettingsGateApp};
 use mako_test::TestHarness;
-use mako_ui::{A11yAction, A11yRole, Key, Modifiers};
+use mako_ui::{A11yAction, A11yRole, Command, FileDialogMode, Key, Modifiers};
 
 #[test]
 fn appearance_controls_apply_live_and_do_not_clip() {
@@ -188,4 +188,46 @@ fn appearance_segmented_options_expose_radio_selection_and_a11y_click() {
     let snapshot = harness.accessibility_snapshot();
     assert_eq!(selected(&snapshot, golden.node_id), Some(false));
     assert_eq!(selected(&snapshot, macos.node_id), Some(true));
+}
+
+#[test]
+fn native_file_dialog_command_and_result_update_the_pane() {
+    let mut harness = TestHarness::new(SettingsGateApp::default());
+    assert_eq!(harness.app().picked_file(), None);
+
+    harness.click("pick-file");
+    let commands = harness.take_commands();
+    assert_eq!(commands.len(), 1);
+    match &commands[0] {
+        Command::FileDialog(request) => {
+            assert_eq!(request.id, "settings-pick-file");
+            assert_eq!(request.mode, FileDialogMode::Open);
+            assert_eq!(request.title, "Choose a file for the validator");
+            assert_eq!(request.filters.len(), 1);
+            assert_eq!(request.filters[0].pattern, "*.txt");
+        }
+        other => panic!("expected a file dialog command, got {other:?}"),
+    }
+
+    assert!(harness.handle_file_result("settings-pick-file", Some("C:\\tmp\\note.txt".into())));
+    assert_eq!(harness.app().picked_file(), Some("C:\\tmp\\note.txt"));
+    let snapshot = harness.accessibility_snapshot();
+    assert!(
+        snapshot
+            .nodes
+            .iter()
+            .any(|node| node.label.contains("Selected file: C:\\tmp\\note.txt"))
+    );
+
+    assert!(!harness.handle_file_result("other-id", None));
+    assert!(harness.handle_file_result("settings-pick-file", None));
+    assert_eq!(harness.app().picked_file(), None);
+    let snapshot = harness.accessibility_snapshot();
+    assert!(
+        snapshot
+            .nodes
+            .iter()
+            .any(|node| node.label.contains("Selection cancelled."))
+    );
+    harness.assert_no_clipped_buttons();
 }

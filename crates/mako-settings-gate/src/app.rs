@@ -1,7 +1,8 @@
 use mako_core::{ColorMode, Edges, Locale, QualityTier, Size, ThemeId};
 use mako_theme::ButtonRole;
 use mako_ui::{
-    Align, Command, Element, FontWeight, Label, LayoutStyle, MakoApp, ViewContext, WindowScaffold,
+    Align, Command, Element, FileDialogRequest, FontWeight, Label, LayoutStyle, MakoApp,
+    ViewContext, WindowScaffold,
 };
 
 use crate::i18n::{Strings, strings};
@@ -20,6 +21,8 @@ pub struct State {
     pub run_as_admin: bool,
     pub display_name: String,
     pub dock_icon_size: f32,
+    pub picked_file: Option<String>,
+    pub dialog_cancelled: bool,
 }
 
 impl Default for State {
@@ -30,6 +33,8 @@ impl Default for State {
             run_as_admin: false,
             display_name: String::new(),
             dock_icon_size: 48.0,
+            picked_file: None,
+            dialog_cancelled: false,
         }
     }
 }
@@ -41,6 +46,11 @@ pub enum Msg {
     ToggleAdmin,
     DisplayName(String),
     DockIconSize(f32),
+    PickFile {
+        title: &'static str,
+        filter: &'static str,
+    },
+    FilePicked(Option<String>),
     SetTheme(ThemeId),
     SetColor(ColorMode),
     SetQuality(QualityTier),
@@ -72,6 +82,10 @@ impl SettingsGateApp {
     pub fn dock_icon_size(&self) -> f32 {
         self.state.dock_icon_size
     }
+
+    pub fn picked_file(&self) -> Option<&str> {
+        self.state.picked_file.as_deref()
+    }
 }
 
 impl MakoApp for SettingsGateApp {
@@ -96,11 +110,28 @@ impl MakoApp for SettingsGateApp {
             Msg::ToggleAdmin => self.state.run_as_admin = !self.state.run_as_admin,
             Msg::DisplayName(name) => self.state.display_name = name,
             Msg::DockIconSize(size) => self.state.dock_icon_size = size,
+            Msg::PickFile { title, filter } => {
+                return vec![Command::FileDialog(
+                    FileDialogRequest::open("settings-pick-file", title).filter(filter, "*.txt"),
+                )];
+            }
+            Msg::FilePicked(Some(path)) => {
+                self.state.picked_file = Some(path);
+                self.state.dialog_cancelled = false;
+            }
+            Msg::FilePicked(None) => {
+                self.state.picked_file = None;
+                self.state.dialog_cancelled = true;
+            }
             Msg::SetTheme(theme) => return vec![Command::SetTheme(theme)],
             Msg::SetColor(mode) => return vec![Command::SetColorMode(mode)],
             Msg::SetQuality(quality) => return vec![Command::SetQuality(quality)],
         }
         Vec::new()
+    }
+
+    fn on_file_result(&self, id: &str, path: Option<String>) -> Option<Msg> {
+        (id == "settings-pick-file").then_some(Msg::FilePicked(path))
     }
 
     fn view(&self, ctx: &ViewContext<'_>) -> Element<Msg> {
@@ -208,6 +239,32 @@ impl SettingsGateApp {
                     Msg::ToggleAdmin,
                     Some(s.tooltip_admin),
                 ),
+                Element::hstack(vec![
+                    Element::button(
+                        "pick-file",
+                        s.dialog_button,
+                        Msg::PickFile {
+                            title: s.dialog_title,
+                            filter: s.dialog_filter,
+                        },
+                    )
+                    .font_size(12.5)
+                    .style(LayoutStyle::default().width(160.0).height(30.0))
+                    .into_element(),
+                    Label::new(match &self.state.picked_file {
+                        Some(path) => format!("{} {}", s.dialog_selected, path),
+                        None if self.state.dialog_cancelled => s.dialog_cancelled.to_string(),
+                        None => s.dialog_none.to_string(),
+                    })
+                    .id("pick-file-result")
+                    .font_size(12.5)
+                    .secondary()
+                    .ellipsis()
+                    .style(LayoutStyle::default().width(212.0))
+                    .into_element(),
+                ])
+                .style(LayoutStyle::default().gap(12.0).align(Align::Center))
+                .into_element(),
             ],
         )
     }
