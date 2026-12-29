@@ -261,6 +261,11 @@ The resize and native-dialog halves of B3c are now implemented; live manual veri
   focus and dispatch the target row's selection (exact modifiers only, boundary consumed);
   pointer click focuses the row; Tab reaches each row. Headless tests cover pointer, keyboard,
   nested List/ListItem structure, selected state and UIA-style actions; workspace: **99 tests
-  pass**. `List` is not used by the Settings panes yet, so there is no live UIA evidence.
+  pass**. Live UIA (`examples/list_gate`, English labels): one `ControlType.List` with three
+  `ListItem` children exposing `SelectionItemPattern`; Medium was selected; `Select(Large)`
+  selected Large and the label read `Selected: large`; `SetFocus(Small)` plus a posted
+  `WM_KEYDOWN` Down selected Medium and the label read `Selected: medium`; process alive.
+  `SendKeys` alone did not move the selection in that run (foreground delivery), the posted
+  key did. The example is not used by the Settings panes.
 - Still open for B4: first-class ScrollView/Table/Sheet, menu submenus, and the manual
   checks recorded above.
