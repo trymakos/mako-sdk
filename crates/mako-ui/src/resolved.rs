@@ -27,6 +27,7 @@ pub enum ResolvedKind<M> {
         icon: Option<IconKind>,
         role: ButtonRole,
         toggle: Option<bool>,
+        choice: Option<bool>,
         font_size: f32,
         font_weight: FontWeight,
         text_align: TextAlign,

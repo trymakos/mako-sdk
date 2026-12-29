@@ -17,7 +17,7 @@ impl<M> Element<M> {
             .iter()
             .map(|&(key, label)| {
                 let is_selected = key == selected;
-                Element::button(format!("{id_prefix}-{key}"), label, message(key))
+                let mut button = Element::button(format!("{id_prefix}-{key}"), label, message(key))
                     .role(if is_selected {
                         ButtonRole::Primary
                     } else {
@@ -25,8 +25,9 @@ impl<M> Element<M> {
                     })
                     .font_size(11.5)
                     .font_weight(FontWeight::Semibold)
-                    .style(LayoutStyle::default().width(88.0).height(30.0))
-                    .into_element()
+                    .style(LayoutStyle::default().width(88.0).height(30.0));
+                button.choice = Some(is_selected);
+                button.into_element()
             })
             .collect();
         Element::hstack(buttons)

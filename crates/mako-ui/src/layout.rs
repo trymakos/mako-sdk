@@ -137,6 +137,7 @@ impl<M: Clone> TreeBuilder<M> {
                         icon: btn.icon,
                         role: btn.role,
                         toggle: btn.toggle,
+                        choice: btn.choice,
                         font_size: btn.font_size,
                         font_weight: btn.font_weight,
                         text_align: btn.text_align,

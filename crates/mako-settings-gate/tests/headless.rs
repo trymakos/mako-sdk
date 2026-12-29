@@ -156,3 +156,36 @@ fn appearance_slider_exposes_range_and_updates_dock_icon_size() {
     assert_eq!(harness.app().dock_icon_size(), 62.0);
     harness.assert_no_clipped_buttons();
 }
+
+#[test]
+fn appearance_segmented_options_expose_radio_selection_and_a11y_click() {
+    let mut harness = TestHarness::new(SettingsGateApp::default());
+    harness.click("nav-appearance");
+
+    let snapshot = harness.accessibility_snapshot();
+    let golden = snapshot
+        .nodes
+        .iter()
+        .find(|node| node.role == A11yRole::RadioButton && node.label == "Golden Gate")
+        .expect("Golden Gate radio");
+    let macos = snapshot
+        .nodes
+        .iter()
+        .find(|node| node.role == A11yRole::RadioButton && node.label == "macOS 10")
+        .expect("macOS 10 radio");
+    let selected = |snapshot: &mako_ui::A11ySnapshot, node_id: u64| {
+        snapshot
+            .toggles
+            .iter()
+            .find(|(id, _)| *id == node_id)
+            .map(|(_, on)| *on)
+    };
+    assert_eq!(selected(&snapshot, golden.node_id), Some(true));
+    assert_eq!(selected(&snapshot, macos.node_id), Some(false));
+
+    assert!(harness.perform_a11y_action(macos.node_id, A11yAction::Click));
+    assert_eq!(harness.theme().id, ThemeId::MacOs10);
+    let snapshot = harness.accessibility_snapshot();
+    assert_eq!(selected(&snapshot, golden.node_id), Some(false));
+    assert_eq!(selected(&snapshot, macos.node_id), Some(true));
+}

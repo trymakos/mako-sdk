@@ -25,6 +25,7 @@ pub enum A11yRole {
     Tab,
     Slider,
     Switch,
+    RadioButton,
     TextInput,
     TextRun,
 }
@@ -167,6 +168,7 @@ pub(crate) fn build_snapshot<M: Clone>(
                 left_tag,
                 role,
                 toggle,
+                choice,
                 selected,
                 disabled,
                 opens_menu,
@@ -187,6 +189,9 @@ pub(crate) fn build_snapshot<M: Clone>(
                 let role_kind = if let Some(on) = toggle {
                     toggles.push((node_id, *on));
                     A11yRole::Switch
+                } else if let Some(on) = choice {
+                    toggles.push((node_id, *on));
+                    A11yRole::RadioButton
                 } else if *role == ButtonRole::ListRow {
                     A11yRole::Tab
                 } else {

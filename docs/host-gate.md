@@ -217,6 +217,15 @@ The resize and native-dialog halves of B3c are now implemented; live manual veri
   (`pt-BR`): both general toggles appear as `Button` with `TogglePattern` only, read
   `Off`; `Toggle()` changed Start Mako to `On` and a second `Toggle()` returned it to `Off`
   (other switch stayed `Off`), process alive. Workspace: **86 tests pass**.
-- Still open for B4: first-class SegmentedControl/ScrollView/List/Table/Sheet/Tooltip,
+- **Semantic SegmentedControl options:** `segmented_control` marks each option with a selected
+  `choice` state; AccessKit exposes them as `A11yRole::RadioButton` / `Role::RadioButton` with
+  toggled state and UIA `SelectionItemPattern`. `SelectionItemPattern.Select` reaches the same
+  `Action::Click` path and applies the option message. Headless Settings test switches
+  Golden Gate → macOS 10 through the radio a11y action and checks the swapped toggled map.
+  Live UIA (pt-BR): seven `RadioButton`s with `SelectionItemPattern` — Theme
+  (`Golden Gate` True / `macOS 10` False), Color (`Escuro` True / `Claro` False), Quality
+  (`Alta` False / `Equilibrada` True / `Leve` False); `Select(macOS 10)` flipped only the Theme
+  pair and the process stayed alive. Workspace: **87 tests pass**.
+- Still open for B4: first-class ScrollView/List/Table/Sheet/Tooltip,
   menu submenus/accelerators, scaffold `inspector`/`status_bar`, and the manual checks recorded
   above.

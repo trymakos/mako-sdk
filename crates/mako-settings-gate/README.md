@@ -18,6 +18,7 @@ What it proves today:
 - Sidebar rows expose AccessKit `Tab` + selected state (`SelectionItemPattern`); selecting a tab switches panes.
 - A first-class `Slider` (Dock icon size, 32–64 by 2) with keyboard steps, pointer click/drag, UIA `RangeValuePattern` and `SetValue`.
 - First-class `Switch` toggles (General: Start Mako at login / Run as administrator) with role `Switch`, UIA `TogglePattern` and keyboard/pointer activation.
+- Segmented controls expose each option as AccessKit `RadioButton` with selected state (`SelectionItemPattern`), and selecting an option applies its message.
 - The app opts into free user resizing (`resizable`/`min_size`); native dialog commands exist in the SDK but are not used by this slice.
 
 What it does **not** yet prove (blocked by the host gate `docs/host-gate.md`):
@@ -26,6 +27,6 @@ What it does **not** yet prove (blocked by the host gate `docs/host-gate.md`):
 - Real IME composition (Microsoft Pinyin + a third-party IME); the reducer and Win32 `WM_IME_*` host exist but still need a manual IME pass.
 - Manual Narrator speech over the sidebar tabs/fields; the AccessKit `Tab`/`SelectionItemPattern`/`TextInput` tree is verified by UIAutomation.
 - Native dialogs are not exercised by this app.
-- First-class Segmented/ScrollView/List/Table/Sheet widgets; the segmented controls here are composite helpers over buttons. `Slider` and `Switch` are first-class.
+- First-class ScrollView/List/Table/Sheet/Tooltip widgets. `Slider` and `Switch` are first-class; segmented controls expose semantic RadioButton options.
 
 This is a validator slice, not the production Settings app and not a closed Phase 1.
