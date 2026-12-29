@@ -4,6 +4,8 @@ mod idle_policy;
 #[cfg(not(windows))]
 mod linux_host;
 #[cfg(windows)]
+mod win_a11y;
+#[cfg(windows)]
 mod win_clock;
 #[cfg(windows)]
 mod win_dib;
@@ -13,6 +15,8 @@ mod win_host;
 mod win_keys;
 #[cfg(windows)]
 mod win_popup;
+#[cfg(windows)]
+mod win_present;
 #[cfg(windows)]
 mod win_proc;
 

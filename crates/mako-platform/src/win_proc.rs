@@ -15,6 +15,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_NCRBUTTONDOWN, WM_NCRBUTTONUP, WM_RBUTTONDOWN, WM_SIZE,
 };
 
+use crate::win_a11y::{WM_APP_A11Y, drain_actions};
 use crate::win_dib::clear_window_region;
 use crate::win_host::WinHostState;
 use crate::win_keys::{current_modifiers, map_char, map_keydown};
@@ -268,6 +269,14 @@ pub(crate) unsafe extern "system" fn wnd_proc<A: MakoApp>(
             // SAFETY: Ends the thread message loop.
             unsafe {
                 PostQuitMessage(0);
+            }
+            0
+        }
+        WM_APP_A11Y => {
+            if let Ok(mut state) = cell.try_borrow_mut()
+                && drain_actions(&mut state.session, hwnd)
+            {
+                state.needs_present = true;
             }
             0
         }

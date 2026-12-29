@@ -20,6 +20,7 @@ pub(crate) struct InteractionState<'a, M> {
     pub anim: &'a UiAnimator,
     pub live_window_size: Size,
     pub sidebar_t: f32,
+    pub focused_button: Option<&'a str>,
 }
 
 fn intersect_rect(a: Rect, b: Rect) -> Rect {
@@ -263,6 +264,15 @@ pub(crate) fn build_paint_list<M: Clone>(
                     theme,
                     state,
                 );
+                if state.focused_button == Some(id.as_str()) {
+                    let radius = theme.hints.button_radius.min(rect.height * 0.5);
+                    cmds.push(PaintCmd::StrokeRoundedRect {
+                        rect: rect.expand(1.0),
+                        radius,
+                        width: 2.0,
+                        color: p.accent,
+                    });
+                }
             }
             ResolvedKind::Label {
                 text,

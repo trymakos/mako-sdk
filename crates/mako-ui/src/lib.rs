@@ -2,6 +2,7 @@
 
 //! Declarative MVU UI engine, `taffy` layout solver, canonical `ContextMenu`, and `PaintList` emitter.
 
+mod a11y;
 mod anim;
 mod controls;
 mod element;
@@ -17,6 +18,7 @@ mod runtime;
 mod scaffold;
 mod style;
 
+pub use a11y::{A11Y_ROOT_NODE_ID, A11yAction, A11yNode, A11yRole, A11ySnapshot};
 pub use element::{
     Align, Button, Element, Grid, Justify, Label, LayoutStyle, Panel, Stack, StackDir,
     WindowScaffold,

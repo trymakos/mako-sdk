@@ -120,3 +120,20 @@ This does **not** close B4/Phase 1 and does not change the gate verdict:
 - No first-class Toggle/Slider/SegmentedControl/ScrollView/List/Table/Sheet/Tooltip, no menu submenus/accelerators, no scaffold `inspector`/`status_bar`.
 
 The next enabling blocks remain B3a (Windows accessibility for existing controls), B3b (TextField/focus/IME) and B3c (resize/dialogs), followed by the first-class control set. No new SDK tag was cut for this partial slice; the calculator stays on `v0.2.0`.
+
+## B3a implementation (2026-12-29)
+
+B3a's code is now in the SDK. **The gate verdict does not change yet**: B3b (text/IME), B3c (resize/dialogs) and the manual checks below still keep rich-app migration closed.
+
+- **Pure snapshot and focus** (`crates/mako-ui/src/a11y.rs`): root `Window`, `Label` nodes with text value, exposed `Button` nodes with `Click`/`Focus` actions, stable FNV-based node IDs, disabled state, body-DIP bounds and the focused node. Menu-opening buttons, sidebar `ListRow`s, traffic lights and popups remain unexposed as the B3a scope defined. `Tab`/`Shift+Tab` traverse exposed buttons in layout order, `Enter`/`Space` activate the focused button, and a 2 px accent focus ring is painted. Focus is pruned when its control disappears.
+- **Windows adapter** (`crates/mako-platform/src/win_a11y.rs`): AccessKit 0.25.2 / `accesskit_windows` 0.35.3 `SubclassingAdapter` subclasses the raw `WS_EX_LAYERED` HWND before it is shown. The initial tree comes from `ActivationHandler`; UIA `Click`/`Focus` requests are queued on a foreign thread and posted back to the UI thread through private `WM_APP_A11Y`; bounds are converted to physical client pixels including the 20 DIP shadow margin and DPI scale. The adapter and cached tree are dropped after the message loop.
+- **Presentation extraction** (`win_present.rs`): `commit_present`/`PendingPresent` moved out of the 500-line-capped `win_host.rs`; each presented frame syncs changed accessibility trees, so focus/theme/size changes that repaint also refresh UIA.
+- **Headless tests** (`crates/mako-test/tests/accessibility.rs` plus the platform bounds test): four tests cover roles/names/bounds/stability, Tab cycling and focus-ring paint, Enter/Space and UIA Click/Focus plus disabled controls, and focus pruning. Full SDK workspace: **61 tests pass**, `fmt` and `clippy -D warnings` clean.
+- **Live UIA smoke** (Windows 11, release `mako-settings-validator.exe`, OS locale pt-BR): an external `UIAutomationClient` saw `ControlType.Window` named `Configurações`, four `Text` labels (including `Iniciar o Mako ao entrar` and `Executar como administrador`) and two `Button`s named `Desativado`; invoking the first button changed it to `Ativado`, and the process stayed alive. This is programmatic UIA, not Narrator speech.
+
+### Still open for B3a/B3
+
+- The live `Focus`/`SetFocus` check could not be completed in the automated smoke: the test window could not take foreground from the browser window (`SetForegroundWindow` returned `false`); the headless Focus action passes. A user-driven Narrator/Inspect pass on a foreground window is still required.
+- `ListRow` sidebar rows (Settings navigation) are deliberately absent from the tree, so pane navigation is not yet screen-reader accessible; designing that role belongs with the B4 control set.
+- IME/text input and resize/dialogs are B3b/B3c and are untouched so far.
+- The calculator still pins `v0.2.0`; no new SDK tag was cut.

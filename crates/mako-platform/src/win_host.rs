@@ -22,10 +22,11 @@ use crate::win_clock::{
     AnimClock, WaitableTimer, display_refresh_period, system_motion_preference,
 };
 use crate::win_dib::{
-    DibSurface, clamp_to_work_area, clear_window_region, enable_per_monitor_v2,
-    present_layered_surface, read_clipboard_text, settle_memory, write_clipboard_text,
+    DibSurface, clamp_to_work_area, enable_per_monitor_v2, read_clipboard_text, settle_memory,
+    write_clipboard_text,
 };
 use crate::win_popup::show_glass_menu;
+use crate::win_present::{PendingPresent, commit_present};
 use crate::win_proc::wnd_proc;
 
 pub(crate) struct WinHostState<A: MakoApp> {
@@ -42,17 +43,6 @@ pub(crate) struct WinHostState<A: MakoApp> {
     pub(crate) needs_present: bool,
     pub(crate) force_full_present: bool,
     pub(crate) should_quit: bool,
-}
-
-struct PendingPresent {
-    hwnd: HWND,
-    mem_dc: windows_sys::Win32::Graphics::Gdi::HDC,
-    dst_x: i32,
-    dst_y: i32,
-    width: i32,
-    height: i32,
-    full_update: bool,
-    dirty_rc: RECT,
 }
 
 impl<A: MakoApp> WinHostState<A> {
@@ -72,7 +62,7 @@ impl<A: MakoApp> WinHostState<A> {
         Point::new(x_px as f32 / self.scale - m, y_px as f32 / self.scale - m)
     }
 
-    fn prepare_present(&mut self) -> Option<PendingPresent> {
+    pub(crate) fn prepare_present(&mut self) -> Option<PendingPresent> {
         if !self.needs_present || self.policy.is_minimized() || self.should_quit {
             return None;
         }
@@ -191,29 +181,6 @@ impl<A: MakoApp> WinHostState<A> {
             settle_memory();
         }
     }
-}
-
-fn commit_present<A: MakoApp>(cell: &RefCell<WinHostState<A>>) {
-    let pending = cell.borrow_mut().prepare_present();
-    let Some(p) = pending else {
-        return;
-    };
-    if p.full_update {
-        clear_window_region(p.hwnd);
-    }
-    present_layered_surface(
-        p.hwnd,
-        p.mem_dc,
-        p.dst_x,
-        p.dst_y,
-        p.width,
-        p.height,
-        (!p.full_update).then_some(&p.dirty_rc),
-        p.full_update,
-    );
-    cell.borrow_mut()
-        .policy
-        .mark_frame_presented(Instant::now());
 }
 
 fn maybe_show_popup<A: MakoApp>(cell: &RefCell<WinHostState<A>>) {
@@ -392,9 +359,16 @@ pub(crate) fn run_windows_app<A: MakoApp + 'static>(
     // SAFETY: `raw_cell` remains valid on the heap until `GWLP_USERDATA` is zeroed and `Box::from_raw` runs below.
     unsafe {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, raw_cell as isize);
-        ShowWindow(hwnd, SW_SHOW);
     }
     let cell = unsafe { &*raw_cell };
+    {
+        let state = cell.borrow();
+        crate::win_a11y::install(hwnd, &state.session, state.scale, state.shadow_margin_dip());
+    }
+    // SAFETY: Shows our own top-level window after AccessKit has subclassed it.
+    unsafe {
+        ShowWindow(hwnd, SW_SHOW);
+    }
     let timer = WaitableTimer::new();
 
     commit_present(cell);
@@ -455,6 +429,7 @@ pub(crate) fn run_windows_app<A: MakoApp + 'static>(
         }
     }
 
+    crate::win_a11y::shutdown();
     // SAFETY: Detaches `GWLP_USERDATA` first, then reclaims `Box<RefCell<WinHostState<A>>>`.
     unsafe {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);

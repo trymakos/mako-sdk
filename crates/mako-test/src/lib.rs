@@ -14,8 +14,8 @@ use mako_core::{
 };
 use mako_theme::ThemeSpec;
 use mako_ui::{
-    Command, FrameOutput, HitZone, Key, KeyEvent, MakoApp, MenuItem, Modifiers, TrafficButton,
-    UiSession,
+    A11yAction, A11ySnapshot, Command, FrameOutput, HitZone, Key, KeyEvent, MakoApp, MenuItem,
+    Modifiers, TrafficButton, UiSession,
 };
 
 /// Drives any `MakoApp` completely in memory for fast, non-intrusive TDD.
@@ -190,6 +190,18 @@ impl<A: MakoApp> TestHarness<A> {
 
     pub fn press_key(&mut self, key: Key, modifiers: Modifiers) {
         let _ = self.session.handle_key(KeyEvent { key, modifiers });
+    }
+
+    pub fn accessibility_snapshot(&self) -> A11ySnapshot {
+        self.session.accessibility_snapshot()
+    }
+
+    pub fn perform_a11y_action(&mut self, node_id: u64, action: A11yAction) -> bool {
+        self.session.perform_a11y_action(node_id, action)
+    }
+
+    pub fn focus_id(&self) -> Option<&str> {
+        self.session.focus_id()
     }
 
     pub fn paste(&mut self, text: impl Into<String>) {

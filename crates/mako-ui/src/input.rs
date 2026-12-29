@@ -186,6 +186,23 @@ impl<A: MakoApp> UiSession<A> {
                 _ => {}
             }
         }
+        if event.key == Key::Tab
+            && !event.modifiers.ctrl
+            && !event.modifiers.alt
+            && !event.modifiers.meta
+        {
+            return self.move_focus(!event.modifiers.shift);
+        }
+        let is_activate = matches!(event.key, Key::Enter)
+            || matches!(&event.key, Key::Character(text) if text == " ");
+        if is_activate
+            && !event.modifiers.ctrl
+            && !event.modifiers.alt
+            && !event.modifiers.meta
+            && self.activate_focused_button()
+        {
+            return true;
+        }
         if let Some(msg) = self.app.on_key(event) {
             self.dismiss_popup();
             self.dispatch(msg);

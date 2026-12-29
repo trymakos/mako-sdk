@@ -54,6 +54,7 @@ pub struct UiSession<A: MakoApp> {
     layout_initialized: bool,
     pub(crate) active_popup: Option<ActivePopup<A::Message>>,
     pub(crate) hovered_menu_row: Option<usize>,
+    pub(crate) focus_id: Option<String>,
     last_tree: Option<ResolvedTree<A::Message>>,
     last_paint: Option<PaintList>,
     pub(crate) pending_commands: Vec<Command>,
@@ -87,6 +88,7 @@ impl<A: MakoApp> UiSession<A> {
             layout_initialized: false,
             active_popup: None,
             hovered_menu_row: None,
+            focus_id: None,
             last_tree: None,
             last_paint: None,
             pending_commands: Vec::new(),
@@ -353,6 +355,7 @@ impl<A: MakoApp> UiSession<A> {
             anim: &self.anim,
             live_window_size: live_size,
             sidebar_t: self.anim.sidebar_t.value,
+            focused_button: self.focus_id.as_deref(),
         };
         let paint_list = build_paint_list(tree, &self.theme, &state);
         let dirty_rects = compute_dirty_rects(self.last_paint.as_ref(), &paint_list);
@@ -432,6 +435,7 @@ impl<A: MakoApp> UiSession<A> {
         self.window_size = self.anim.live_window_size(tree.window_size);
         self.last_tree = Some(tree);
         self.sync_sidebar_pill();
+        self.prune_focus();
     }
 
     fn relayout_from_springs(&mut self) {
@@ -461,5 +465,6 @@ impl<A: MakoApp> UiSession<A> {
         self.window_size = self.anim.live_window_size(tree.window_size);
         self.last_tree = Some(tree);
         self.sync_sidebar_pill();
+        self.prune_focus();
     }
 }
