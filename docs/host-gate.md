@@ -244,5 +244,15 @@ The resize and native-dialog halves of B3c are now implemented; live manual veri
   (removed from both panes). Headless tests cover slot geometry, stretching, absent-slot
   behavior and accessible labels; workspace: **90 tests pass**. Live UIA (pt-BR): the note
   appears once as `ControlType.Text` in General and once in Appearance, process alive.
-- Still open for B4: first-class ScrollView/List/Table/Sheet, menu submenus/accelerators, and
-  the manual checks recorded above.
+- **Menu accelerators:** `MenuItem::shortcut` strings now dispatch real actions through
+  `ContextMenu::accelerator` (`shortcut.rs`): exact-modifier chords such as `Ctrl+N` and
+  `Ctrl+Shift+S`, named keys (`Del`, `Enter`, `Esc`, arrows, `Home`/`End`, `Space`), and
+  symbol chords (`⌘K`, `⇧⌘Z`). `UiSession::handle_key` checks the open popup, the scaffold
+  context menu and button menus after text/slider editing and focused-button activation, then
+  before `app.on_key`; a match dismisses the popup and dispatches the action. Disabled items
+  never match. Headless tests cover modifiers, named keys, symbol chords, disabled items,
+  button-menu shortcuts, popup dismissal and `Ctrl+A` remaining select-all in a focused
+  `TextField`. Workspace: **95 tests pass**. Shortcut strings without a matching logical
+  `Key` (for example function keys) are inert; menu submenus remain open.
+- Still open for B4: first-class ScrollView/List/Table/Sheet, menu submenus, and the manual
+  checks recorded above.

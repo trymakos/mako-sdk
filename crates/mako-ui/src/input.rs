@@ -2,6 +2,7 @@ use mako_core::Point;
 
 use crate::MakoApp;
 use crate::events::{Command, Key, KeyEvent, MenuItem, PopupAnchor, TrafficButton};
+use crate::resolved::ResolvedKind;
 use crate::runtime::{ActivePopup, UiSession};
 
 impl<A: MakoApp> UiSession<A> {
@@ -221,6 +222,11 @@ impl<A: MakoApp> UiSession<A> {
         {
             return true;
         }
+        if let Some(msg) = self.menu_accelerator(&event) {
+            self.dismiss_popup();
+            self.dispatch(msg);
+            return true;
+        }
         if let Some(msg) = self.app.on_key(event) {
             self.dismiss_popup();
             self.dispatch(msg);
@@ -277,5 +283,27 @@ impl<A: MakoApp> UiSession<A> {
         };
         self.hovered_menu_row = Some(next);
         true
+    }
+
+    /// Matches enabled menu accelerators from the open popup or the current frame.
+    fn menu_accelerator(&self, event: &KeyEvent) -> Option<A::Message> {
+        if let Some(popup) = &self.active_popup
+            && let Some(message) = popup.menu.accelerator(event)
+        {
+            return Some(message);
+        }
+        let tree = self.resolved_tree();
+        if let Some(menu) = &tree.context_menu
+            && let Some(message) = menu.accelerator(event)
+        {
+            return Some(message);
+        }
+        tree.nodes.iter().find_map(|node| match &node.kind {
+            ResolvedKind::Button {
+                opens_menu: Some(menu),
+                ..
+            } => menu.accelerator(event),
+            _ => None,
+        })
     }
 }

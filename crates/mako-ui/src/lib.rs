@@ -18,6 +18,7 @@ mod render_frame;
 mod resolved;
 mod runtime;
 mod scaffold;
+mod shortcut;
 mod slider;
 mod style;
 mod switch;
