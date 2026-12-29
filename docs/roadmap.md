@@ -4,7 +4,7 @@ The SDK evolves **driven by real consumers** (never built in a vacuum).
 
 > **Host gate (B3, 2026-12-29):** NO-GO for migrating the shell/Settings/Finder until the input, accessibility, resize and dialog prerequisites in [host-gate.md](host-gate.md) are delivered. The layered Windows host remains the conditional choice; see the record for the reopen criteria.
 
-> **Shell spike (B5, 2026-12-29):** pure shell style contracts (`DockStyle`, `MenuBarStyle`, `MenuStyle`, `MotionProfile`) and backdrop capability policy (`Capabilities`) exist, but no live shell surface, IPC broadcast or 0% GPU idle measurement was delivered. See [shell-spike.md](shell-spike.md).
+> **Shell spike (B5, 2026-12-29):** after the pure contracts and `Capabilities` policy, the first live Dock slice was implemented in `trymakos/mako-shell` at `b711a66`: live glass, forced DWM/DXGI/wallpaper tiers, IPC theme updates, legacy Settings launch, and measured 0% GPU idle. Caveats: Settings is still the legacy binary and recapture is startup/`refresh`/foreground-driven. See [shell-spike.md](shell-spike.md) and that repo's `docs/b5-status.md`; the full Dock feature set and new Settings remain future extraction work.
 
 ## Phase 0 — Minimal Core (Pilot: `mako-calculator`)
 - [ ] Initialize Cargo workspace (`edition = "2024"`, `resolver = "3"`).
@@ -27,4 +27,4 @@ The SDK evolves **driven by real consumers** (never built in a vacuum).
 - [ ] `mako-glass`: port clean optical math and springs from `tidal-glass`.
 - [ ] `mako-render-gpu`: DirectComposition/D3D11 (Win10/11) + `wgpu`/Wayland (Linux) with 0% GPU at idle.
 - [x] Shell style contracts in `mako-theme` (`DockStyle`, `MenuBarStyle`, `MenuStyle`, `MotionProfile`) - tokens only; not yet consumed by a renderer (B5).
-- [ ] First shell surface in `mako-shell` with live glass and fallback, measured 0% GPU idle, IPC theme broadcast and Settings launch (B5 closure; see [shell-spike.md](shell-spike.md)).
+- [x] First shell surface in `mako-shell` with live glass and fallback, measured 0% GPU idle, IPC theme broadcast and Settings launch (Dock slice at `b711a66`; Settings launch uses the legacy binary and recapture is foreground/`refresh`-driven; see [shell-spike.md](shell-spike.md)).

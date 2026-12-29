@@ -4,6 +4,8 @@
 **Status:** time-boxed spike; **live shell surface not delivered**.  
 **Evidence:** source and documentation review of `X:\Projects\mako` at `bd5419d` and of this SDK workspace. Code counts are `.rs` plus `.hlsl` lines. No shell executable was built or launched, and no GPU-idle measurement was taken.
 
+> **Post-spike closure (2026-12-29):** the Dock vertical slice was then implemented in `trymakos/mako-shell` at `b711a66` (commits `4f487b0`, `6a8f0bc`, `b711a66`). The lead re-ran the new repo's 20 tests and clippy and reviewed its evidence: a four-icon Dock runs on Windows 11 with live glass, forced fallback tiers, an IPC theme update and legacy Settings launch, and a measured 0% GPU idle (30 samples plus positive control). The two recorded caveats are that Settings is the legacy binary and recapture is triggered by startup/`refresh`/foreground changes rather than continuous tracking. Full status: that repo's `docs/b5-status.md`.
+
 ## Verdict
 
 B5 delivered the pure contracts the shell needs and an extraction map. It did **not** produce a live shell surface.
