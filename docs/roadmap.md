@@ -4,6 +4,8 @@ The SDK evolves **driven by real consumers** (never built in a vacuum).
 
 > **Host gate (B3, 2026-12-29):** NO-GO for migrating the shell/Settings/Finder until the input, accessibility, resize and dialog prerequisites in [host-gate.md](host-gate.md) are delivered. The layered Windows host remains the conditional choice; see the record for the reopen criteria.
 
+> **Shell spike (B5, 2026-12-29):** pure shell style contracts (`DockStyle`, `MenuBarStyle`, `MenuStyle`, `MotionProfile`) and backdrop capability policy (`Capabilities`) exist, but no live shell surface, IPC broadcast or 0% GPU idle measurement was delivered. See [shell-spike.md](shell-spike.md).
+
 ## Phase 0 — Minimal Core (Pilot: `mako-calculator`)
 - [ ] Initialize Cargo workspace (`edition = "2024"`, `resolver = "3"`).
 - [ ] `mako-core`: `QualityTier`, `MotionPreference`, `ThemeId`, `Locale`, and the clock helper; i18n catalogs live in each app.
@@ -24,4 +26,5 @@ The SDK evolves **driven by real consumers** (never built in a vacuum).
 ## Phase 2 — GPU, Real Glass & `mako-shell` Support
 - [ ] `mako-glass`: port clean optical math and springs from `tidal-glass`.
 - [ ] `mako-render-gpu`: DirectComposition/D3D11 (Win10/11) + `wgpu`/Wayland (Linux) with 0% GPU at idle.
-- [ ] Shell styles in `mako-theme` (`DockStyle`, `MenuBarStyle`, `MenuStyle`).
+- [x] Shell style contracts in `mako-theme` (`DockStyle`, `MenuBarStyle`, `MenuStyle`, `MotionProfile`) - tokens only; not yet consumed by a renderer (B5).
+- [ ] First shell surface in `mako-shell` with live glass and fallback, measured 0% GPU idle, IPC theme broadcast and Settings launch (B5 closure; see [shell-spike.md](shell-spike.md)).

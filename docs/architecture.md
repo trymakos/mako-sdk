@@ -18,8 +18,8 @@ Event (winit / mako-test)
 ## Layers and Boundaries
 
 1. **Pure Core (`#![forbid(unsafe_code)]`):**
-   - `mako-core`: `QualityTier`, `MotionPreference`, `ThemeId`, `Locale`, and the `now_unix_seconds()` clock helper. It ships no shared string catalog; each app owns its own catalogs, and `MakoApp::update`/`ViewContext` receive the session clock (`now_unix_s`).
-   - `mako-theme`: `ThemeSpec`, design tokens, `ChromeLayout`, `WidgetPainter`, and Shell surface styles.
+   - `mako-core`: `QualityTier`, `MotionPreference`, `ThemeId`, `Locale`, and the `now_unix_seconds()` clock helper. It ships no shared string catalog; each app owns its own catalogs, and `MakoApp::update`/`ViewContext` receive the session clock (`now_unix_s`). B5 adds the pure `Capabilities`/`BackdropTier` backdrop policy; no host probe or renderer consumes it yet.
+   - `mako-theme`: `ThemeSpec`, design tokens, `ChromeLayout`, `WidgetPainter`, and Shell surface styles. The B5 shell contracts (`DockStyle`, `MenuBarStyle`, `MenuStyle`, `MotionProfile`) are types only and are not read by a renderer yet; see [shell-spike.md](shell-spike.md).
    - `mako-glass`: pure optical math (Snell refraction, blur, superellipse SDF) and spring physics.
    - `mako-ui`: `MakoApp` trait (with injected `now_unix_s` in `update` and `ViewContext`), declarative element tree, `taffy` wrapper, lazy text shaping; `mako-render-cpu` keeps a byte-bounded LRU glyph cache (2 MiB bitmap budget), `accesskit`, and the canonical `ContextMenu`.
    - `mako-test`: executes `MakoApp` in memory, simulates clicks/keys/resizes, and asserts layout and menu state without opening real windows.

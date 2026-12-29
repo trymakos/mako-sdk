@@ -1,7 +1,10 @@
-use mako_core::{Color, ColorMode, Edges, QualityTier, ThemeId};
+use mako_core::{Color, ColorMode, Edges, QualityTier, SpringSpec, ThemeId};
 use mako_glass::{GlassProfile, ToolbarGlassTokens};
 
-use crate::{ChromeLayout, MaterialStyle, Palette, StyleHints, ThemeSpec};
+use crate::{
+    ChromeLayout, DockStyle, MaterialStyle, MenuBarStyle, MenuStyle, MotionProfile, Palette,
+    ShellSurface, StyleHints, ThemeSpec,
+};
 
 /// Canonical macOS 27 Golden Gate tokens matched verbatim against Mako's design system.
 pub(crate) fn build(mode: ColorMode, quality: QualityTier) -> ThemeSpec {
@@ -106,6 +109,22 @@ pub(crate) fn build(mode: ColorMode, quality: QualityTier) -> ThemeSpec {
         },
     };
 
+    let hints = StyleHints {
+        keypad_button_radius: 23.0,
+        button_radius: 15.0,
+        menu_radius: 14.0,
+        inset_radius: 14.0,
+        glossy_gradient: false,
+        border_width: 1.0,
+        keypad_digit_border: !dark,
+        keypad_all_borders: false,
+    };
+    let surface = if quality == QualityTier::Lite {
+        ShellSurface::Frosted
+    } else {
+        ShellSurface::LiquidGlass
+    };
+
     ThemeSpec {
         id: ThemeId::GoldenGate,
         mode,
@@ -127,15 +146,37 @@ pub(crate) fn build(mode: ColorMode, quality: QualityTier) -> ThemeSpec {
             content_padding: Edges::new(0.0, 12.0, 12.0, 12.0),
             control_gap: 8.0,
         },
-        hints: StyleHints {
-            keypad_button_radius: 23.0,
-            button_radius: 15.0,
-            menu_radius: 14.0,
-            inset_radius: 14.0,
-            glossy_gradient: false,
-            border_width: 1.0,
-            keypad_digit_border: !dark,
-            keypad_all_borders: false,
+        hints,
+        dock: DockStyle {
+            surface,
+            icon_size: 48.0,
+            max_magnification: 1.75,
+            magnification_radius: 168.0,
+            icon_gap: 6.5,
+            edge_gap: 8.0,
+            pill_padding_x: 15.0,
+            pill_padding_y: 6.5,
+            indicator_radius: 2.0,
+            show_indicators: true,
+        },
+        menu_bar: MenuBarStyle {
+            surface,
+            height: 28.0,
+            edge_padding: 10.0,
+            floating_gap: 4.0,
+        },
+        menu: MenuStyle {
+            surface,
+            row_height: 24.0,
+            text_size: 13.0,
+            separator_height: 11.0,
+            corner_radius: hints.menu_radius,
+        },
+        motion: MotionProfile {
+            menu_open: SpringSpec::POPUP_MORPH,
+            dock_hover: SpringSpec::CONTROL_HOVER,
+            dock_magnification: SpringSpec::SIDEBAR_PILL,
+            window_resize: SpringSpec::WINDOW_SIZE,
         },
         palette,
     }

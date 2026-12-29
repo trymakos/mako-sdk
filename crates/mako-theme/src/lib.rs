@@ -4,9 +4,12 @@
 
 mod golden_gate;
 mod macos_10;
+mod shell;
 
 use mako_core::{Color, ColorMode, Edges, QualityTier, ThemeId};
 use mako_glass::{GlassProfile, ToolbarGlassTokens};
+
+pub use shell::{DockStyle, MenuBarStyle, MenuStyle, MotionProfile, ShellSurface};
 
 /// Semantic button role declared by apps; painted according to the active era.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -139,6 +142,10 @@ pub struct ThemeSpec {
     pub toolbar_glass: ToolbarGlassTokens,
     pub chrome: ChromeLayout,
     pub hints: StyleHints,
+    pub dock: DockStyle,
+    pub menu_bar: MenuBarStyle,
+    pub menu: MenuStyle,
+    pub motion: MotionProfile,
     pub palette: Palette,
 }
 
@@ -295,6 +302,54 @@ const fn pick(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shell_style_contracts_are_era_specific() {
+        let gg = ThemeSpec::resolve(ThemeId::GoldenGate, ColorMode::Dark, QualityTier::High);
+        let m10 = ThemeSpec::resolve(ThemeId::MacOs10, ColorMode::Light, QualityTier::High);
+
+        assert_eq!(gg.dock.surface, ShellSurface::LiquidGlass);
+        assert_eq!(m10.dock.surface, ShellSurface::Frosted);
+        assert_eq!(gg.menu_bar.surface, ShellSurface::LiquidGlass);
+        assert_eq!(m10.menu_bar.surface, ShellSurface::Frosted);
+        assert_eq!(gg.menu_bar.floating_gap, 4.0);
+        assert_eq!(m10.menu_bar.floating_gap, 0.0);
+        assert_eq!(gg.menu.corner_radius, 14.0);
+        assert_eq!(m10.menu.corner_radius, 6.0);
+        assert_ne!(gg.motion.menu_open, m10.motion.menu_open);
+    }
+
+    #[test]
+    fn lite_shell_surfaces_drop_live_glass_but_keep_tokens() {
+        let high = ThemeSpec::resolve(ThemeId::GoldenGate, ColorMode::Dark, QualityTier::High);
+        let lite = ThemeSpec::resolve(ThemeId::GoldenGate, ColorMode::Dark, QualityTier::Lite);
+
+        assert_eq!(high.dock.surface, ShellSurface::LiquidGlass);
+        assert_eq!(lite.dock.surface, ShellSurface::Frosted);
+        assert_eq!(lite.menu_bar.surface, ShellSurface::Frosted);
+        assert_eq!(lite.menu.surface, ShellSurface::Frosted);
+        assert_eq!(lite.dock.icon_size, high.dock.icon_size);
+    }
+
+    #[test]
+    fn shell_metrics_follow_the_monorepo_defaults() {
+        let gg = ThemeSpec::resolve(ThemeId::GoldenGate, ColorMode::Dark, QualityTier::High);
+
+        assert_eq!(gg.dock.icon_size, 48.0);
+        assert_eq!(gg.dock.max_magnification, 1.75);
+        assert_eq!(gg.dock.magnification_radius, 168.0);
+        assert_eq!(gg.dock.icon_gap, 6.5);
+        assert_eq!(gg.dock.edge_gap, 8.0);
+        assert_eq!(gg.dock.pill_padding_x, 15.0);
+        assert_eq!(gg.dock.pill_padding_y, 6.5);
+        assert_eq!(gg.dock.indicator_radius, 2.0);
+        assert!(gg.dock.show_indicators);
+        assert_eq!(gg.menu_bar.height, 28.0);
+        assert_eq!(gg.menu_bar.edge_padding, 10.0);
+        assert_eq!(gg.menu.row_height, 24.0);
+        assert_eq!(gg.menu.text_size, 13.0);
+        assert_eq!(gg.menu.separator_height, 11.0);
+    }
 
     #[test]
     fn golden_gate_and_macos10_differ_structurally() {

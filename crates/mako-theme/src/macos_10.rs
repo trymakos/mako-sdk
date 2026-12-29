@@ -1,7 +1,10 @@
-use mako_core::{Color, ColorMode, Edges, QualityTier, ThemeId};
+use mako_core::{Color, ColorMode, Edges, QualityTier, SpringSpec, ThemeId};
 use mako_glass::{GlassProfile, ToolbarGlassTokens};
 
-use crate::{ChromeLayout, MaterialStyle, Palette, StyleHints, ThemeSpec};
+use crate::{
+    ChromeLayout, DockStyle, MaterialStyle, MenuBarStyle, MenuStyle, MotionProfile, Palette,
+    ShellSurface, StyleHints, ThemeSpec,
+};
 
 /// Classic macOS 10 / Aqua theme with brushed titlebar, edge-docked sidebar, and recessed LCD.
 pub(crate) fn build(mode: ColorMode, quality: QualityTier) -> ThemeSpec {
@@ -106,6 +109,17 @@ pub(crate) fn build(mode: ColorMode, quality: QualityTier) -> ThemeSpec {
         },
     };
 
+    let hints = StyleHints {
+        keypad_button_radius: 4.0,
+        button_radius: 4.0,
+        menu_radius: 6.0,
+        inset_radius: 3.0,
+        glossy_gradient: true,
+        border_width: 1.0,
+        keypad_digit_border: true,
+        keypad_all_borders: true,
+    };
+
     ThemeSpec {
         id: ThemeId::MacOs10,
         mode,
@@ -131,15 +145,37 @@ pub(crate) fn build(mode: ColorMode, quality: QualityTier) -> ThemeSpec {
             content_padding: Edges::all(8.0),
             control_gap: 5.0,
         },
-        hints: StyleHints {
-            keypad_button_radius: 4.0,
-            button_radius: 4.0,
-            menu_radius: 6.0,
-            inset_radius: 3.0,
-            glossy_gradient: true,
-            border_width: 1.0,
-            keypad_digit_border: true,
-            keypad_all_borders: true,
+        hints,
+        dock: DockStyle {
+            surface: ShellSurface::Frosted,
+            icon_size: 48.0,
+            max_magnification: 1.0,
+            magnification_radius: 168.0,
+            icon_gap: 6.5,
+            edge_gap: 8.0,
+            pill_padding_x: 15.0,
+            pill_padding_y: 6.5,
+            indicator_radius: 2.0,
+            show_indicators: true,
+        },
+        menu_bar: MenuBarStyle {
+            surface: ShellSurface::Frosted,
+            height: 28.0,
+            edge_padding: 10.0,
+            floating_gap: 0.0,
+        },
+        menu: MenuStyle {
+            surface: ShellSurface::Frosted,
+            row_height: 24.0,
+            text_size: 13.0,
+            separator_height: 11.0,
+            corner_radius: hints.menu_radius,
+        },
+        motion: MotionProfile {
+            menu_open: SpringSpec::CONTROL_HOVER,
+            dock_hover: SpringSpec::CONTROL_HOVER,
+            dock_magnification: SpringSpec::CONTROL_HOVER,
+            window_resize: SpringSpec::WINDOW_SIZE,
         },
         palette,
     }

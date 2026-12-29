@@ -27,8 +27,8 @@ Controls are declared by semantic role (`Button::Primary`, `Button::Secondary`, 
    - *Sonoma / Big Sur:* edge-docked full-height sidebar, unified toolbar.
    - *macOS 10 (Aqua / Classic):* separate title bar stacked above the toolbar, classic traffic lights, compact density.
 3. **`WidgetPainter`:** Paints each semantic control using the era's material (`LiquidGlass`, `Frost`, `Aqua`, `BrushedMetal`, `Flat`), automatically degrading according to the active `QualityTier` (`High` / `Balanced` / `Lite`).
-4. **Shell Surfaces:** `DockStyle`, `MenuBarStyle`, and `MenuStyle` so the Shell shifts eras in unison with apps.
-5. **Motion Profile:** Liquid spring curves vs. crisp classic transitions vs. `ReducedMotion`.
+4. **Shell Surfaces:** `DockStyle`, `MenuBarStyle`, and `MenuStyle` so the Shell shifts eras in unison with apps. The contract types exist on `ThemeSpec` (`dock`, `menu_bar`, `menu`), but no shell compositor consumes them yet; see [shell-spike.md](shell-spike.md).
+5. **Motion Profile:** Liquid spring curves vs. crisp classic transitions vs. `ReducedMotion`. `ThemeSpec.motion` (`MotionProfile`) is data only today and is not wired into `mako-ui` animation; `MotionPreference` remains the reduced-motion switch.
 
 ### 3. Optional Escape Hatch
 When a specific app wants an era-specific detail (such as circular vs. rectangular Calculator buttons), it queries `ctx.theme().style_hints()` for that widget alone while inheriting everything else automatically.
