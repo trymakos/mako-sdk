@@ -136,6 +136,7 @@ impl<M: Clone> TreeBuilder<M> {
                         left_tag: btn.left_tag.clone(),
                         icon: btn.icon,
                         role: btn.role,
+                        toggle: btn.toggle,
                         font_size: btn.font_size,
                         font_weight: btn.font_weight,
                         text_align: btn.text_align,

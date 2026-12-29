@@ -17,6 +17,7 @@ What it proves today:
 - Keyboard/pointer text editing and the AccessKit tree (Window/Label/Button/TextInput + TextRun) with UIA `Invoke`, `ValuePattern` and `TextPattern` on Windows.
 - Sidebar rows expose AccessKit `Tab` + selected state (`SelectionItemPattern`); selecting a tab switches panes.
 - A first-class `Slider` (Dock icon size, 32–64 by 2) with keyboard steps, pointer click/drag, UIA `RangeValuePattern` and `SetValue`.
+- First-class `Switch` toggles (General: Start Mako at login / Run as administrator) with role `Switch`, UIA `TogglePattern` and keyboard/pointer activation.
 - The app opts into free user resizing (`resizable`/`min_size`); native dialog commands exist in the SDK but are not used by this slice.
 
 What it does **not** yet prove (blocked by the host gate `docs/host-gate.md`):
@@ -25,6 +26,6 @@ What it does **not** yet prove (blocked by the host gate `docs/host-gate.md`):
 - Real IME composition (Microsoft Pinyin + a third-party IME); the reducer and Win32 `WM_IME_*` host exist but still need a manual IME pass.
 - Manual Narrator speech over the sidebar tabs/fields; the AccessKit `Tab`/`SelectionItemPattern`/`TextInput` tree is verified by UIAutomation.
 - Native dialogs are not exercised by this app.
-- First-class Toggle/Segmented/ScrollView/List/Table/Sheet widgets; the segmented controls and toggles here are composite helpers over buttons. `Slider` is first-class.
+- First-class Segmented/ScrollView/List/Table/Sheet widgets; the segmented controls here are composite helpers over buttons. `Slider` and `Switch` are first-class.
 
 This is a validator slice, not the production Settings app and not a closed Phase 1.

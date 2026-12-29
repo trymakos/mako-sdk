@@ -35,27 +35,15 @@ impl<M> Element<M> {
             .into_element()
     }
 
-    /// A composite settings row: a growing label with an on/off button.
-    pub fn toggle_row(
-        id: &str,
-        label: &str,
-        on: bool,
-        on_label: &str,
-        off_label: &str,
-        on_change: M,
-    ) -> Element<M> {
+    /// A composite settings row: a growing label with a first-class switch.
+    pub fn toggle_row(id: &str, label: &str, on: bool, on_change: M) -> Element<M> {
         Element::hstack(vec![
             Label::new(label)
                 .id(format!("{id}-label"))
                 .font_size(13.0)
                 .style(LayoutStyle::default().grow(1.0))
                 .into_element(),
-            Element::button(id, if on { on_label } else { off_label }, on_change)
-                .role(ButtonRole::Toolbar)
-                .selected(on)
-                .font_size(12.0)
-                .style(LayoutStyle::default().width(76.0).height(28.0))
-                .into_element(),
+            Element::switch(id, label, on, on_change).into_element(),
         ])
         .id(format!("{id}-row"))
         .style(LayoutStyle::default().gap(10.0).align(Align::Center))

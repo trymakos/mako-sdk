@@ -209,6 +209,14 @@ The resize and native-dialog halves of B3c are now implemented; live manual veri
   live UIA reports `RangeValuePattern` with value 48, min 32, max 64, small/large change 2,
   `IsReadOnly=False`, `SetValue(60)` → 60 and `SetValue(32)` → 32 while the process stays alive.
   Workspace: **84 tests pass**.
-- Still open for B4: first-class Toggle/SegmentedControl/ScrollView/List/Table/Sheet/Tooltip,
+- **First-class Switch/Toggle** (`switch.rs`): `Element::switch` renders a track/knob with focus,
+  hover and pressed states, reuses the semantic button press/focus pipeline, and maps to
+  `A11yRole::Switch` / `Role::Switch` with a toggled state (`A11ySnapshot.toggles`) and
+  `Click`/`Focus` actions. `toggle_row` now composes a Label with this Switch. Headless tests
+  cover keyboard (Space/Enter), pointer clicks and the switch role/toggled snapshot. Live UIA
+  (`pt-BR`): both general toggles appear as `Button` with `TogglePattern` only, read
+  `Off`; `Toggle()` changed Start Mako to `On` and a second `Toggle()` returned it to `Off`
+  (other switch stayed `Off`), process alive. Workspace: **86 tests pass**.
+- Still open for B4: first-class SegmentedControl/ScrollView/List/Table/Sheet/Tooltip,
   menu submenus/accelerators, scaffold `inspector`/`status_bar`, and the manual checks recorded
   above.

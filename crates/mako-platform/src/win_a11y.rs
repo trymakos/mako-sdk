@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use accesskit::{
     Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, Node, NodeId,
-    Rect as AkRect, Role, TextPosition, TextSelection, TreeId, TreeInfo, TreeUpdate,
+    Rect as AkRect, Role, TextPosition, TextSelection, Toggled, TreeId, TreeInfo, TreeUpdate,
 };
 use accesskit_windows::{HWND as AkHwnd, QueuedEvents, SubclassingAdapter};
 use mako_core::Size;
@@ -230,6 +230,7 @@ fn build_update(snapshot: &A11ySnapshot, scale: f32, shadow_margin: f32) -> Tree
             A11yRole::Button => Role::Button,
             A11yRole::Tab => Role::Tab,
             A11yRole::Slider => Role::Slider,
+            A11yRole::Switch => Role::Switch,
             A11yRole::TextInput => Role::TextInput,
             A11yRole::TextRun => Role::TextRun,
         };
@@ -240,9 +241,11 @@ fn build_update(snapshot: &A11ySnapshot, scale: f32, shadow_margin: f32) -> Tree
                     ak_node.set_value(value.as_str());
                 }
             }
-            A11yRole::Window | A11yRole::Button | A11yRole::Tab | A11yRole::Slider => {
-                ak_node.set_label(node.label.as_str())
-            }
+            A11yRole::Window
+            | A11yRole::Button
+            | A11yRole::Tab
+            | A11yRole::Slider
+            | A11yRole::Switch => ak_node.set_label(node.label.as_str()),
             A11yRole::TextInput => {
                 ak_node.set_label(node.label.as_str());
                 if let Some(value) = &node.value {
@@ -277,6 +280,9 @@ fn build_update(snapshot: &A11ySnapshot, scale: f32, shadow_margin: f32) -> Tree
         }
         if role == Role::Tab {
             ak_node.set_selected(node.selected);
+        }
+        if let Some((_, on)) = snapshot.toggles.iter().find(|(id, _)| *id == node.node_id) {
+            ak_node.set_toggled(if *on { Toggled::True } else { Toggled::False });
         }
         if let Some(numeric) = snapshot
             .numeric_ranges

@@ -9,6 +9,7 @@ use crate::paint_button::paint_button_node;
 use crate::popup_paint::append_popup_commands;
 use crate::resolved::{MenuGeometry, ResolvedKind, ResolvedTree};
 use crate::slider::paint_slider;
+use crate::switch::paint_switch;
 use crate::text_field::FieldEditView;
 use crate::text_field_paint::paint_text_field;
 
@@ -234,6 +235,7 @@ pub(crate) fn build_paint_list<M: Clone>(
                 left_tag,
                 icon,
                 role,
+                toggle,
                 font_size,
                 font_weight,
                 text_align,
@@ -243,32 +245,44 @@ pub(crate) fn build_paint_list<M: Clone>(
                 circular,
                 ..
             } => {
-                paint_button_node(
-                    &mut cmds,
-                    rect,
-                    node.rect,
-                    node.in_sidebar_body,
-                    tree.sidebar_header_rect,
-                    sb_frame,
-                    sb_animating,
-                    sidebar_pill.is_some(),
-                    id,
-                    label,
-                    sublabel.as_deref(),
-                    left_tag.as_deref(),
-                    *icon,
-                    *role,
-                    *font_size,
-                    *font_weight,
-                    *text_align,
-                    *keypad_style,
-                    *selected,
-                    *disabled,
-                    *circular,
-                    theme,
-                    state,
-                );
-                if state.focused_button == Some(id.as_str()) {
+                if let Some(on) = toggle {
+                    paint_switch(
+                        &mut cmds,
+                        rect,
+                        *on,
+                        state.focused_button == Some(id.as_str()),
+                        state.hovered_button == Some(id.as_str()),
+                        state.pressed_button == Some(id.as_str()),
+                        theme,
+                    );
+                } else {
+                    paint_button_node(
+                        &mut cmds,
+                        rect,
+                        node.rect,
+                        node.in_sidebar_body,
+                        tree.sidebar_header_rect,
+                        sb_frame,
+                        sb_animating,
+                        sidebar_pill.is_some(),
+                        id,
+                        label,
+                        sublabel.as_deref(),
+                        left_tag.as_deref(),
+                        *icon,
+                        *role,
+                        *font_size,
+                        *font_weight,
+                        *text_align,
+                        *keypad_style,
+                        *selected,
+                        *disabled,
+                        *circular,
+                        theme,
+                        state,
+                    );
+                }
+                if toggle.is_none() && state.focused_button == Some(id.as_str()) {
                     let radius = theme.hints.button_radius.min(rect.height * 0.5);
                     cmds.push(PaintCmd::StrokeRoundedRect {
                         rect: rect.expand(1.0),

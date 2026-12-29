@@ -24,6 +24,7 @@ pub enum A11yRole {
     Button,
     Tab,
     Slider,
+    Switch,
     TextInput,
     TextRun,
 }
@@ -76,6 +77,8 @@ pub struct A11ySnapshot {
     pub nodes: Vec<A11yNode>,
     /// Numeric ranges for slider nodes, keyed by node id.
     pub numeric_ranges: Vec<(u64, A11yNumeric)>,
+    /// On/off state for switch nodes, keyed by node id.
+    pub toggles: Vec<(u64, bool)>,
 }
 
 fn fnv1a(text: &str) -> u64 {
@@ -153,6 +156,7 @@ pub(crate) fn build_snapshot<M: Clone>(
     let mut children = Vec::new();
     let mut seen = HashSet::new();
     let mut numeric_ranges = Vec::new();
+    let mut toggles = Vec::new();
 
     for (index, node) in tree.nodes.iter().enumerate() {
         match &node.kind {
@@ -162,6 +166,7 @@ pub(crate) fn build_snapshot<M: Clone>(
                 sublabel,
                 left_tag,
                 role,
+                toggle,
                 selected,
                 disabled,
                 opens_menu,
@@ -179,13 +184,17 @@ pub(crate) fn build_snapshot<M: Clone>(
                 } else {
                     vec![A11yAction::Click, A11yAction::Focus]
                 };
+                let role_kind = if let Some(on) = toggle {
+                    toggles.push((node_id, *on));
+                    A11yRole::Switch
+                } else if *role == ButtonRole::ListRow {
+                    A11yRole::Tab
+                } else {
+                    A11yRole::Button
+                };
                 nodes.push(A11yNode {
                     node_id,
-                    role: if *role == ButtonRole::ListRow {
-                        A11yRole::Tab
-                    } else {
-                        A11yRole::Button
-                    },
+                    role: role_kind,
                     label: button_accessible_name(label, sublabel.as_deref(), left_tag.as_deref()),
                     value: None,
                     bounds: node.rect,
@@ -362,6 +371,7 @@ pub(crate) fn build_snapshot<M: Clone>(
         focus,
         nodes: all,
         numeric_ranges,
+        toggles,
     }
 }
 

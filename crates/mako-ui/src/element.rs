@@ -98,6 +98,8 @@ pub struct Button<M> {
     pub left_tag: Option<String>,
     pub icon: Option<IconKind>,
     pub role: ButtonRole,
+    /// When present, this button renders and behaves as a toggle switch with this state.
+    pub toggle: Option<bool>,
     pub font_size: f32,
     pub font_weight: FontWeight,
     pub text_align: TextAlign,
@@ -206,6 +208,7 @@ impl<M> Element<M> {
             left_tag: None,
             icon: None,
             role: ButtonRole::Secondary,
+            toggle: None,
             font_size: 16.0,
             font_weight: FontWeight::Regular,
             text_align: TextAlign::Center,

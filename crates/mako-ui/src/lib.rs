@@ -20,6 +20,7 @@ mod runtime;
 mod scaffold;
 mod slider;
 mod style;
+mod switch;
 mod text_field;
 mod text_field_paint;
 
