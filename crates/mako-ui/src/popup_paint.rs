@@ -283,7 +283,9 @@ pub(crate) fn append_popup_commands<M>(
     let has_gutter = geom.rows.iter().any(|(_, item)| {
         matches!(
             item,
-            MenuItem::Action { checked: true, .. } | MenuItem::Action { icon: Some(_), .. }
+            MenuItem::Action { checked: true, .. }
+                | MenuItem::Action { icon: Some(_), .. }
+                | MenuItem::Submenu { icon: Some(_), .. }
         )
     });
     let text_left = if has_gutter { 26.0 } else { 10.0 };
@@ -385,6 +387,77 @@ pub(crate) fn append_popup_commands<M>(
                         quantized_sizes: None,
                     });
                 }
+            }
+            MenuItem::Submenu {
+                label,
+                enabled,
+                icon,
+                ..
+            } => {
+                let hovered = *enabled && hovered_row == Some(idx);
+                if hovered && gliding_pill.is_none() {
+                    let a = (f32::from(p.menu_hover_bg.a) * content_alpha).round() as u8;
+                    cmds.push(PaintCmd::FillRoundedRect {
+                        rect: *row_rect,
+                        radius: (radius - 5.0).max(4.0),
+                        color: p.menu_hover_bg.with_alpha(a),
+                    });
+                }
+                let base_color = if !enabled {
+                    p.text_secondary
+                } else if hovered {
+                    p.menu_hover_text
+                } else {
+                    p.text_primary
+                };
+                let text_color =
+                    base_color.with_alpha((f32::from(base_color.a) * content_alpha).round() as u8);
+                if has_gutter {
+                    let gutter = Rect::new(row_rect.x + 6.0, row_rect.y, 16.0, row_rect.height);
+                    if let Some(kind) = icon {
+                        cmds.push(PaintCmd::Icon {
+                            rect: gutter,
+                            icon: *kind,
+                            color: text_color,
+                        });
+                    }
+                }
+                let label_rect = Rect::new(
+                    row_rect.x + text_left,
+                    row_rect.y,
+                    (row_rect.width - text_left - 24.0).max(0.0),
+                    row_rect.height,
+                );
+                cmds.push(PaintCmd::Text {
+                    rect: label_rect,
+                    text: label.clone(),
+                    font_size: 13.0,
+                    weight: FontWeight::Regular,
+                    color: text_color,
+                    align: TextAlign::Left,
+                    fade_left: 0.0,
+                    fade_bg: p.popup_bg,
+                    ellipsis: true,
+                    quantized_sizes: None,
+                });
+                let chevron = Rect::new(
+                    row_rect.x + text_left,
+                    row_rect.y,
+                    (row_rect.width - text_left - 10.0).max(0.0),
+                    row_rect.height,
+                );
+                cmds.push(PaintCmd::Text {
+                    rect: chevron,
+                    text: "›".into(),
+                    font_size: 14.0,
+                    weight: FontWeight::Regular,
+                    color: text_color,
+                    align: TextAlign::Right,
+                    fade_left: 0.0,
+                    fade_bg: p.popup_bg,
+                    ellipsis: false,
+                    quantized_sizes: None,
+                });
             }
         }
     }

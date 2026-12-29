@@ -189,18 +189,22 @@ impl<A: MakoApp> WinHostState<A> {
 fn maybe_show_popup<A: MakoApp>(cell: &RefCell<WinHostState<A>>) {
     let popup_req = {
         let mut s = cell.borrow_mut();
-        s.session.open_popup().map(|(anchor, geom)| {
-            let renderer = std::mem::take(&mut s.renderer);
-            (
-                s.hwnd,
-                s.shadow_margin_dip(),
-                anchor,
-                geom,
-                *s.session.theme(),
-                s.scale,
-                renderer,
-            )
-        })
+        if !s.session.popup_is_external() {
+            None
+        } else {
+            s.session.open_popup().map(|(anchor, geom)| {
+                let renderer = std::mem::take(&mut s.renderer);
+                (
+                    s.hwnd,
+                    s.shadow_margin_dip(),
+                    anchor,
+                    geom,
+                    *s.session.theme(),
+                    s.scale,
+                    renderer,
+                )
+            })
+        }
     };
     let Some((owner, owner_shadow, anchor, geom, theme, scale, mut renderer)) = popup_req else {
         return;

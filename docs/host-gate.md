@@ -295,5 +295,16 @@ The resize and native-dialog halves of B3c are now implemented; live manual veri
   background buttons and texts disappeared; `Fechar` and focus + posted Escape restored
   `Sobre`, the switches and the background texts and removed the dialog; process alive.
   The Settings About sheet also has a headless test for the Dialog grouping, Close and Escape.
-- Still open for B4: first-class ScrollView/Table, menu submenus, and the manual
+- **Menu submenus:** `MenuItem::submenu(id, label, items)` adds a chevron row (enabled/icon
+  supported; separators/actions inside reuse normal menu rows). `resolve_submenu` positions the
+  panel beside its parent row and flips/clamps left when needed; `popup_paint` paints submenu
+  rows. `UiSession` tracks open/hovered submenu rows via `menu_submenu.rs`: hover or ArrowRight
+  opens, ArrowLeft/Escape closes the submenu before the menu, Enter activates an action, and
+  Up/Down navigate submenu actions; disabled rows never open. Menus containing a submenu render
+  inline even on Windows: `popup_is_external()` returns false, inline render/paint/input handle
+  both panels and `win_host::maybe_show_popup` skips the floating popup; panels are clamped to
+  the window. Headless tests cover keyboard selection, submenu-first Escape/Left and pointer
+  hover/click; workspace: **107 tests pass**. One submenu level is navigable, submenu shortcuts
+  are display-only, and menu popups are not in the a11y tree (no UIA evidence).
+- Still open for B4: first-class ScrollView/Table, and the manual
   checks recorded above.

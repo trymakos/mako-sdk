@@ -46,6 +46,13 @@ pub enum MenuItem<M> {
         icon: Option<IconKind>,
         on_select: M,
     },
+    Submenu {
+        id: String,
+        label: String,
+        enabled: bool,
+        icon: Option<IconKind>,
+        items: Vec<MenuItem<M>>,
+    },
     Separator,
 }
 
@@ -70,9 +77,26 @@ impl<M> MenuItem<M> {
         self
     }
 
+    pub fn submenu(
+        id: impl Into<String>,
+        label: impl Into<String>,
+        items: Vec<MenuItem<M>>,
+    ) -> Self {
+        Self::Submenu {
+            id: id.into(),
+            label: label.into(),
+            enabled: true,
+            icon: None,
+            items,
+        }
+    }
+
     pub fn enabled(mut self, is_enabled: bool) -> Self {
-        if let Self::Action { enabled, .. } = &mut self {
-            *enabled = is_enabled;
+        match &mut self {
+            Self::Action { enabled, .. } | Self::Submenu { enabled, .. } => {
+                *enabled = is_enabled;
+            }
+            Self::Separator => {}
         }
         self
     }
@@ -92,8 +116,9 @@ impl<M> MenuItem<M> {
     }
 
     pub fn icon(mut self, kind: IconKind) -> Self {
-        if let Self::Action { icon, .. } = &mut self {
-            *icon = Some(kind);
+        match &mut self {
+            Self::Action { icon, .. } | Self::Submenu { icon, .. } => *icon = Some(kind),
+            Self::Separator => {}
         }
         self
     }
@@ -108,6 +133,13 @@ pub struct ContextMenu<M> {
 impl<M> ContextMenu<M> {
     pub fn new(items: Vec<MenuItem<M>>) -> Self {
         Self { items }
+    }
+
+    /// Whether any top-level entry is a submenu.
+    pub fn has_submenu(&self) -> bool {
+        self.items
+            .iter()
+            .any(|item| matches!(item, MenuItem::Submenu { .. }))
     }
 }
 

@@ -13,6 +13,7 @@ mod events;
 mod input;
 mod layout;
 mod list;
+mod menu_submenu;
 mod paint;
 mod paint_build;
 mod paint_button;
@@ -43,7 +44,9 @@ pub use events::{
 };
 pub use paint::{PaintCmd, PaintList, TextAlign, compute_dirty_rects};
 pub use popup_paint::{PopupAnim, build_animated_popup_paint_list, build_popup_paint_list};
-pub use resolved::{HitButton, MenuGeometry, ResolvedNode, ResolvedTree, resolve_popup};
+pub use resolved::{
+    HitButton, MenuGeometry, ResolvedNode, ResolvedTree, resolve_popup, resolve_submenu,
+};
 pub use runtime::{FrameOutput, UiSession};
 pub use sheet::Sheet;
 pub use slider::Slider;

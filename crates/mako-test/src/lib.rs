@@ -175,7 +175,7 @@ impl<A: MakoApp> TestHarness<A> {
         menu.rows
             .into_iter()
             .filter_map(|(_, item)| match item {
-                MenuItem::Action { id, .. } => Some(id),
+                MenuItem::Action { id, .. } | MenuItem::Submenu { id, .. } => Some(id),
                 MenuItem::Separator => None,
             })
             .collect()
@@ -199,6 +199,26 @@ impl<A: MakoApp> TestHarness<A> {
             row_rect.y + row_rect.height * 0.5,
         );
         assert!(self.session.handle_left_down(center));
+    }
+
+    pub fn menu_row_rect(&self, id: &str) -> Option<Rect> {
+        let menu = self.session.open_menu()?;
+        menu.rows.iter().find_map(|(rect, item)| match item {
+            MenuItem::Action { id: item_id, .. } | MenuItem::Submenu { id: item_id, .. }
+                if item_id == id =>
+            {
+                Some(*rect)
+            }
+            _ => None,
+        })
+    }
+
+    pub fn submenu_row_rect(&self, id: &str) -> Option<Rect> {
+        let submenu = self.session.open_submenu()?;
+        submenu.rows.iter().find_map(|(rect, item)| match item {
+            MenuItem::Action { id: item_id, .. } if item_id == id => Some(*rect),
+            _ => None,
+        })
     }
 
     pub fn press_key(&mut self, key: Key, modifiers: Modifiers) {

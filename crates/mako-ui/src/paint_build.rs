@@ -21,7 +21,9 @@ pub(crate) struct InteractionState<'a, M> {
     pub hovered_traffic: Option<TrafficButton>,
     pub pressed_traffic: Option<TrafficButton>,
     pub inline_popup: Option<MenuGeometry<M>>,
+    pub inline_submenu: Option<MenuGeometry<M>>,
     pub hovered_menu_row: Option<usize>,
+    pub hovered_submenu_row: Option<usize>,
     pub anim: &'a UiAnimator,
     pub live_window_size: Size,
     pub sidebar_t: f32,
@@ -407,6 +409,18 @@ pub(crate) fn build_paint_list<M: Clone>(
             menu_geom,
             theme,
             state.hovered_menu_row,
+            None,
+            1.0,
+            1.0,
+            false,
+            &mut cmds,
+        );
+    }
+    if let Some(submenu_geom) = &state.inline_submenu {
+        append_popup_commands(
+            submenu_geom,
+            theme,
+            state.hovered_submenu_row,
             None,
             1.0,
             1.0,

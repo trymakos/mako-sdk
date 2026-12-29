@@ -7,10 +7,15 @@ impl<A: MakoApp> UiSession<A> {
     /// Builds the current frame's `PaintList`, localized dirty rects, and any needed window resize.
     pub fn render_frame(&mut self) -> FrameOutput {
         let prev_size = self.last_paint.as_ref().map(|p| p.size);
-        let inline_popup = if self.external_popup {
+        let inline_popup = if self.popup_is_external() {
             None
         } else {
             self.open_menu()
+        };
+        let inline_submenu = if inline_popup.is_some() {
+            self.open_submenu()
+        } else {
+            None
         };
         let tree = self.resolved_tree();
         let state = InteractionState {
@@ -20,7 +25,9 @@ impl<A: MakoApp> UiSession<A> {
             hovered_traffic: self.hovered_traffic,
             pressed_traffic: self.pressed_traffic,
             inline_popup,
+            inline_submenu,
             hovered_menu_row: self.hovered_menu_row,
+            hovered_submenu_row: self.hovered_submenu_row,
             anim: &self.anim,
             live_window_size: self.window_size(),
             sidebar_t: self.anim.sidebar_t.value,

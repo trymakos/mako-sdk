@@ -1,7 +1,7 @@
 use mako_core::Point;
 
 use crate::MakoApp;
-use crate::events::{Command, Key, KeyEvent, MenuItem, Modifiers, PopupAnchor, TrafficButton};
+use crate::events::{Command, Key, KeyEvent, Modifiers, PopupAnchor, TrafficButton};
 use crate::resolved::ResolvedKind;
 use crate::runtime::{ActivePopup, UiSession};
 
@@ -30,10 +30,12 @@ impl<A: MakoApp> UiSession<A> {
         let prev_h = self.hovered_button.clone();
         let changed = self.hovered_button.is_some()
             || self.hovered_traffic.is_some()
-            || self.hovered_menu_row.is_some();
+            || self.hovered_menu_row.is_some()
+            || self.hovered_submenu_row.is_some();
         self.hovered_button = None;
         self.hovered_traffic = None;
         self.hovered_menu_row = None;
+        self.hovered_submenu_row = None;
         self.anim.sync_button_targets(
             prev_h.as_deref(),
             None,
@@ -45,14 +47,7 @@ impl<A: MakoApp> UiSession<A> {
     }
 
     pub fn handle_pointer_move(&mut self, point: Point) -> bool {
-        if !self.external_popup
-            && let Some(menu) = self.open_menu()
-        {
-            let new_row = menu.rows.iter().position(|(r, item)| {
-                matches!(item, MenuItem::Action { enabled: true, .. }) && r.contains(point)
-            });
-            let changed = self.hovered_menu_row != new_row;
-            self.hovered_menu_row = new_row;
+        if let Some(changed) = self.handle_menu_pointer_move(point) {
             return changed;
         }
         if self.drag_slider_to(point) {
@@ -84,16 +79,8 @@ impl<A: MakoApp> UiSession<A> {
         if self.handle_sheet_click(point) {
             return true;
         }
-        if !self.external_popup
-            && let Some(menu) = self.open_menu()
-        {
-            if let Some((idx, _)) = menu.rows.iter().enumerate().find(|(_, (r, item))| {
-                matches!(item, MenuItem::Action { enabled: true, .. }) && r.contains(point)
-            }) {
-                return self.select_popup_row(idx);
-            }
-            self.dismiss_popup();
-            return true;
+        if let Some(handled) = self.handle_menu_left_down(point) {
+            return handled;
         }
         if self.focus_text_field_at(point) {
             return true;
@@ -160,6 +147,8 @@ impl<A: MakoApp> UiSession<A> {
                     menu,
                 });
                 self.hovered_menu_row = None;
+                self.open_submenu_row = None;
+                self.hovered_submenu_row = None;
             } else {
                 let is_list_item = self.resolved_tree().nodes.iter().any(|node| {
                     matches!(
@@ -203,6 +192,8 @@ impl<A: MakoApp> UiSession<A> {
             menu,
         });
         self.hovered_menu_row = None;
+        self.open_submenu_row = None;
+        self.hovered_submenu_row = None;
         true
     }
 
@@ -216,19 +207,10 @@ impl<A: MakoApp> UiSession<A> {
             }
             return true;
         }
-        if self.active_popup.is_some() {
-            match event.key {
-                Key::Escape => return self.dismiss_popup(),
-                Key::ArrowDown => return self.step_popup_focus(1),
-                Key::ArrowUp => return self.step_popup_focus(-1),
-                Key::Enter => {
-                    if let Some(idx) = self.hovered_menu_row {
-                        return self.select_popup_row(idx);
-                    }
-                    return self.dismiss_popup();
-                }
-                _ => {}
-            }
+        if let Some(handled) = self.handle_menu_key(&event)
+            && handled
+        {
+            return true;
         }
         if self.active_popup.is_none() && self.handle_text_key(&event) {
             return true;
@@ -284,39 +266,6 @@ impl<A: MakoApp> UiSession<A> {
             return true;
         }
         false
-    }
-
-    fn step_popup_focus(&mut self, delta: isize) -> bool {
-        let Some(popup) = &self.active_popup else {
-            return false;
-        };
-        let enabled: Vec<usize> = popup
-            .menu
-            .items
-            .iter()
-            .enumerate()
-            .filter_map(|(i, it)| matches!(it, MenuItem::Action { enabled: true, .. }).then_some(i))
-            .collect();
-        if enabled.is_empty() {
-            return false;
-        }
-        let next = match self
-            .hovered_menu_row
-            .and_then(|c| enabled.iter().position(|&i| i == c))
-        {
-            None => {
-                if delta > 0 {
-                    enabled[0]
-                } else {
-                    *enabled.last().unwrap()
-                }
-            }
-            Some(pos) => {
-                enabled[(pos as isize + delta).rem_euclid(enabled.len() as isize) as usize]
-            }
-        };
-        self.hovered_menu_row = Some(next);
-        true
     }
 
     fn handle_list_key(&mut self, event: &KeyEvent) -> bool {

@@ -55,6 +55,8 @@ pub struct UiSession<A: MakoApp> {
     layout_initialized: bool,
     pub(crate) active_popup: Option<ActivePopup<A::Message>>,
     pub(crate) hovered_menu_row: Option<usize>,
+    pub(crate) open_submenu_row: Option<usize>,
+    pub(crate) hovered_submenu_row: Option<usize>,
     pub(crate) focus_id: Option<String>,
     pub(crate) text_edit: Option<TextEditState>,
     pub(crate) pressed_slider: Option<String>,
@@ -92,6 +94,8 @@ impl<A: MakoApp> UiSession<A> {
             layout_initialized: false,
             active_popup: None,
             hovered_menu_row: None,
+            open_submenu_row: None,
+            hovered_submenu_row: None,
             focus_id: None,
             text_edit: None,
             pressed_slider: None,
@@ -261,7 +265,7 @@ impl<A: MakoApp> UiSession<A> {
             &popup.menu,
             popup.anchor,
             self.window_size,
-            !self.external_popup,
+            !self.popup_is_external(),
         )
     }
 
@@ -286,6 +290,8 @@ impl<A: MakoApp> UiSession<A> {
             return false;
         };
         self.hovered_menu_row = None;
+        self.open_submenu_row = None;
+        self.hovered_submenu_row = None;
         if let Some(MenuItem::Action {
             enabled: true,
             on_select,
@@ -299,6 +305,8 @@ impl<A: MakoApp> UiSession<A> {
 
     pub fn dismiss_popup(&mut self) -> bool {
         self.hovered_menu_row = None;
+        self.open_submenu_row = None;
+        self.hovered_submenu_row = None;
         self.active_popup.take().is_some()
     }
 

@@ -293,7 +293,7 @@ pub fn resolve_popup<M: Clone>(
         .items
         .iter()
         .map(|item| match item {
-            MenuItem::Action { .. } => row_h,
+            MenuItem::Action { .. } | MenuItem::Submenu { .. } => row_h,
             MenuItem::Separator => sep_h,
         })
         .sum();
@@ -321,7 +321,7 @@ pub fn resolve_popup<M: Clone>(
     let mut cursor_y = y + pad;
     for item in &menu.items {
         let h = match item {
-            MenuItem::Action { .. } => row_h,
+            MenuItem::Action { .. } | MenuItem::Submenu { .. } => row_h,
             MenuItem::Separator => sep_h,
         };
         rows.push((
@@ -335,6 +335,46 @@ pub fn resolve_popup<M: Clone>(
         bounds: Rect::new(x, y, width, height),
         rows,
     })
+}
+
+/// Resolves a submenu panel beside its parent row (flipping left when it would overflow).
+pub fn resolve_submenu<M: Clone>(
+    parent: &MenuGeometry<M>,
+    row_index: usize,
+    window_size: Size,
+    clamp_to_window: bool,
+) -> Option<MenuGeometry<M>> {
+    let (row_rect, item) = parent.rows.get(row_index)?;
+    let MenuItem::Submenu {
+        enabled: true,
+        items,
+        ..
+    } = item
+    else {
+        return None;
+    };
+    if items.is_empty() {
+        return None;
+    }
+    let submenu = ContextMenu::new(items.clone());
+    let y = row_rect.y - 6.0;
+    let right_x = row_rect.right() - 2.0;
+    let mut geom = resolve_popup(
+        &submenu,
+        PopupAnchor::Cursor(Point::new(right_x, y)),
+        window_size,
+        clamp_to_window,
+    )?;
+    if clamp_to_window && right_x + geom.bounds.width > window_size.width - 6.0 {
+        let left_x = (parent.bounds.x - geom.bounds.width + 2.0).max(6.0);
+        geom = resolve_popup(
+            &submenu,
+            PopupAnchor::Cursor(Point::new(left_x, y)),
+            window_size,
+            clamp_to_window,
+        )?;
+    }
+    Some(geom)
 }
 
 fn point_in_squircle(p: Point, r: Rect, radius: f32) -> bool {
