@@ -1,0 +1,65 @@
+use mako_core::{ColorMode, QualityTier, ThemeId};
+use mako_settings_gate::app::{Section, SettingsGateApp};
+use mako_test::TestHarness;
+
+#[test]
+fn appearance_controls_apply_live_and_do_not_clip() {
+    let mut h = TestHarness::new(SettingsGateApp::default());
+    assert_eq!(h.app().section(), Section::General);
+    assert_eq!(h.theme().id, ThemeId::GoldenGate);
+
+    h.click("nav-appearance");
+    assert_eq!(h.app().section(), Section::Appearance);
+    h.assert_no_clipped_buttons();
+    assert!(!h.render().paint_list.commands.is_empty());
+
+    h.click("theme-macos-10");
+    assert_eq!(h.theme().id, ThemeId::MacOs10);
+    h.assert_no_clipped_buttons();
+
+    h.click("color-light");
+    assert_eq!(h.theme().mode, ColorMode::Light);
+    h.assert_no_clipped_buttons();
+
+    h.click("quality-lite");
+    assert_eq!(h.theme().quality, QualityTier::Lite);
+    h.assert_no_clipped_buttons();
+
+    h.click("theme-golden-gate");
+    h.click("color-dark");
+    h.click("quality-balanced");
+    assert_eq!(h.theme().id, ThemeId::GoldenGate);
+    assert_eq!(h.theme().mode, ColorMode::Dark);
+    assert_eq!(h.theme().quality, QualityTier::Balanced);
+}
+
+#[test]
+fn general_toggles_keep_state_and_render_without_clipping() {
+    let mut h = TestHarness::new(SettingsGateApp::default());
+    assert!(!h.app().launch_at_login());
+    assert!(!h.app().run_as_admin());
+
+    h.click("toggle-login");
+    assert!(h.app().launch_at_login());
+    h.click("toggle-admin");
+    assert!(h.app().run_as_admin());
+    h.assert_no_clipped_buttons();
+    assert!(!h.render().paint_list.commands.is_empty());
+
+    h.click("toggle-login");
+    h.click("toggle-admin");
+    assert!(!h.app().launch_at_login());
+    assert!(!h.app().run_as_admin());
+}
+
+#[test]
+fn both_locales_render_the_validator() {
+    for locale in [mako_core::Locale::EnUs, mako_core::Locale::PtBr] {
+        let mut h = TestHarness::new(SettingsGateApp::default());
+        h.set_locale(locale);
+        h.assert_no_clipped_buttons();
+        h.click("nav-appearance");
+        h.assert_no_clipped_buttons();
+        assert!(!h.render().paint_list.commands.is_empty());
+    }
+}

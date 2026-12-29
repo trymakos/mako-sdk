@@ -8,6 +8,7 @@ members = [
     "crates/mako-render-cpu",
     "crates/mako-platform",
     "crates/mako-test",
+    "crates/mako-settings-gate",
 ]
 
 [workspace.package]

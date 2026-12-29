@@ -1,0 +1,19 @@
+[package]
+name = "mako-settings-gate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "mako-settings-validator"
+path = "src/main.rs"
+
+[dependencies]
+mako-core.workspace = true
+mako-platform.workspace = true
+mako-theme.workspace = true
+mako-ui.workspace = true
+
+[dev-dependencies]
+mako-test.workspace = true

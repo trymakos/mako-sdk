@@ -3,6 +3,7 @@
 //! Declarative MVU UI engine, `taffy` layout solver, canonical `ContextMenu`, and `PaintList` emitter.
 
 mod anim;
+mod controls;
 mod element;
 mod events;
 mod input;

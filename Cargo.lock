@@ -719,6 +719,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mako-settings-gate"
+version = "0.2.0"
+dependencies = [
+ "mako-core",
+ "mako-platform",
+ "mako-test",
+ "mako-theme",
+ "mako-ui",
+]
+
+[[package]]
 name = "mako-test"
 version = "0.2.0"
 dependencies = [

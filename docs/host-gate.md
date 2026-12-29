@@ -103,3 +103,20 @@ The gate re-opens when all of B3a–B3c are delivered and manually verified; B3d
 - B3 did **not** compile or execute AccessKit, IMM32, resize, dialogs, or any UI change. All feasibility statements are source/documentation-based.
 - No shell, Settings or Finder migration is approved by this gate; the calculator stays on SDK `v0.2.0`.
 - B0 (recording the renderer/host/GPU/accessibility documentation changes) is still pending.
+
+## B4 validator slice (2026-12-29)
+
+A first Phase-1 validator slice now exists at `crates/mako-settings-gate`:
+
+- `WindowScaffold` sidebar with **General** and **Appearance** panes, plus composite SDK controls `Element::segmented_control` and `Element::toggle_row`.
+- Live theme / color-mode / quality changes through `Command::SetTheme`, `Command::SetColorMode` and `Command::SetQuality`; in-memory General toggles; EN/PT labels.
+- Headless coverage: 3 tests in `crates/mako-settings-gate/tests/headless.rs`; full SDK workspace is 49 tests.
+
+This does **not** close B4/Phase 1 and does not change the gate verdict:
+
+- No AccessKit tree/UIA, logical focus or focus ring; keyboard-only use is not proven.
+- No `TextField`, caret/selection, IME or clipboard text editing.
+- No free user resize or native dialogs.
+- No first-class Toggle/Slider/SegmentedControl/ScrollView/List/Table/Sheet/Tooltip, no menu submenus/accelerators, no scaffold `inspector`/`status_bar`.
+
+The next enabling blocks remain B3a (Windows accessibility for existing controls), B3b (TextField/focus/IME) and B3c (resize/dialogs), followed by the first-class control set. No new SDK tag was cut for this partial slice; the calculator stays on `v0.2.0`.

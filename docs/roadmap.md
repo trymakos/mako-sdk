@@ -15,6 +15,8 @@ The SDK evolves **driven by real consumers** (never built in a vacuum).
 - [ ] **Exit criteria:** `mako-calculator` running on Win10/Win11/Linux, **< 20 MB RAM**, live theme switching, 100% of pilot flows covered by `mako-test`.
 
 ## Phase 1 — Full `WindowScaffold` (Validator: `mako-settings` / `mako-notes`)
+
+> **Partial validator (B4, 2026-12-29):** `crates/mako-settings-gate` provides General + Appearance with composite controls and live theme/quality changes; it is not a closed Phase 1 (AccessKit, text/IME, resize/dialogs and more widgets remain; see [host-gate.md](host-gate.md)).
 - [ ] Complete `WindowScaffold` (`sidebar`, `toolbar`, `inspector`, `status_bar`) with structural `ChromeLayout` switching between *Golden Gate* and *macOS 10*.
 - [ ] Form & list widgets: `TextField`, `Toggle`, `Slider`, `SegmentedControl`, virtualized `ScrollView`, `Sheet`.
 - [ ] Lightweight Live Apply IPC (Named Pipe on Windows / Unix Domain Socket on Linux).
