@@ -21,6 +21,7 @@ What it proves today:
 - Segmented controls expose each option as AccessKit `RadioButton` with selected state (`SelectionItemPattern`), and selecting an option applies its message.
 - Tooltips on the general switches and Dock icon size slider (hover for buttons/switches, focus for sliders), with EN/PT help text and AccessKit descriptions.
 - Menu accelerators: shortcuts on `MenuItem::action(...).shortcut(...)` (`Ctrl+N`, `Ctrl+Shift+S`, `Del`, `⌘K`) dispatch actions from the window/button menus, open or closed, without stealing Ctrl+A/C/V/X from a focused text field.
+- Semantic `List` (`Element::list`): selectable rows with Up/Down/Home/End, pointer/Tab focus and a `List`/`ListItem` accessibility tree; verified headlessly and not yet used by the Settings panes.
 - The app opts into free user resizing (`resizable`/`min_size`); native dialog commands exist in the SDK but are not used by this slice.
 
 What it does **not** yet prove (blocked by the host gate `docs/host-gate.md`):
@@ -29,6 +30,6 @@ What it does **not** yet prove (blocked by the host gate `docs/host-gate.md`):
 - Real IME composition (Microsoft Pinyin + a third-party IME); the reducer and Win32 `WM_IME_*` host exist but still need a manual IME pass.
 - Manual Narrator speech over the sidebar tabs/fields; the AccessKit `Tab`/`SelectionItemPattern`/`TextInput` tree is verified by UIAutomation.
 - Native dialogs are not exercised by this app.
-- First-class ScrollView/List/Table/Sheet widgets and menu submenus. `Slider`, `Switch` and control-attached Tooltips are first-class; segmented controls expose semantic RadioButton options.
+- First-class ScrollView/Table/Sheet widgets and menu submenus. `Slider`, `Switch`, `List` and control-attached Tooltips are first-class; segmented controls expose semantic RadioButton options. `List` is not used by the Settings panes yet, so it has no live UIA evidence.
 
 This is a validator slice, not the production Settings app and not a closed Phase 1.

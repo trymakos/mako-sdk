@@ -76,13 +76,16 @@ impl<M: Clone> TreeBuilder<M> {
                     .taffy
                     .new_with_children(style, &children)
                     .expect("taffy stack");
-                self.entries.push((
-                    id,
-                    sb,
+                let kind = if stack.list {
+                    ResolvedKind::List {
+                        id: stack.id.clone().unwrap_or_default(),
+                    }
+                } else {
                     ResolvedKind::Container {
                         id: stack.id.clone(),
-                    },
-                ));
+                    }
+                };
+                self.entries.push((id, sb, kind));
                 id
             }
             Element::Grid(grid) => {
@@ -138,6 +141,7 @@ impl<M: Clone> TreeBuilder<M> {
                         role: btn.role,
                         toggle: btn.toggle,
                         choice: btn.choice,
+                        list_item: btn.list_item.clone(),
                         tooltip: btn.tooltip.clone(),
                         font_size: btn.font_size,
                         font_weight: btn.font_weight,
@@ -385,7 +389,7 @@ pub fn resolve_tree<M: Clone>(
         ResolvedKind::WindowBackdrop => 0,
         ResolvedKind::Titlebar { .. } | ResolvedKind::SidebarFrame => 1,
         ResolvedKind::Panel { .. } => 2,
-        ResolvedKind::Container { .. } => 3,
+        ResolvedKind::Container { .. } | ResolvedKind::List { .. } => 3,
         ResolvedKind::Divider => 4,
         ResolvedKind::Button { .. }
         | ResolvedKind::Label { .. }

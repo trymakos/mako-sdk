@@ -229,6 +229,8 @@ fn build_update(snapshot: &A11ySnapshot, scale: f32, shadow_margin: f32) -> Tree
             A11yRole::Label => Role::Label,
             A11yRole::Button => Role::Button,
             A11yRole::Tab => Role::Tab,
+            A11yRole::List => Role::List,
+            A11yRole::ListItem => Role::ListItem,
             A11yRole::Slider => Role::Slider,
             A11yRole::Switch => Role::Switch,
             A11yRole::RadioButton => Role::RadioButton,
@@ -247,7 +249,9 @@ fn build_update(snapshot: &A11ySnapshot, scale: f32, shadow_margin: f32) -> Tree
             | A11yRole::Tab
             | A11yRole::Slider
             | A11yRole::Switch
-            | A11yRole::RadioButton => ak_node.set_label(node.label.as_str()),
+            | A11yRole::RadioButton
+            | A11yRole::ListItem => ak_node.set_label(node.label.as_str()),
+            A11yRole::List => {}
             A11yRole::TextInput => {
                 ak_node.set_label(node.label.as_str());
                 if let Some(value) = &node.value {
@@ -280,7 +284,7 @@ fn build_update(snapshot: &A11ySnapshot, scale: f32, shadow_margin: f32) -> Tree
         if node.disabled {
             ak_node.set_disabled();
         }
-        if role == Role::Tab {
+        if matches!(role, Role::Tab | Role::ListItem) {
             ak_node.set_selected(node.selected);
         }
         if let Some((_, on)) = snapshot.toggles.iter().find(|(id, _)| *id == node.node_id) {

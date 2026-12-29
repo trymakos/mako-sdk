@@ -1,7 +1,7 @@
 use mako_core::Point;
 
 use crate::MakoApp;
-use crate::events::{Command, Key, KeyEvent, MenuItem, PopupAnchor, TrafficButton};
+use crate::events::{Command, Key, KeyEvent, MenuItem, Modifiers, PopupAnchor, TrafficButton};
 use crate::resolved::ResolvedKind;
 use crate::runtime::{ActivePopup, UiSession};
 
@@ -155,6 +155,16 @@ impl<A: MakoApp> UiSession<A> {
                 });
                 self.hovered_menu_row = None;
             } else {
+                let is_list_item = self.resolved_tree().nodes.iter().any(|node| {
+                    matches!(
+                        &node.kind,
+                        ResolvedKind::Button { id, list_item: Some(_), .. } if id == &hit.id
+                    )
+                });
+                if is_list_item {
+                    self.focus_id = Some(hit.id.clone());
+                    self.sync_text_edit_with_focus();
+                }
                 self.dispatch(hit.on_press);
             }
         }
@@ -203,6 +213,9 @@ impl<A: MakoApp> UiSession<A> {
             return true;
         }
         if self.active_popup.is_none() && self.handle_slider_key(&event) {
+            return true;
+        }
+        if self.active_popup.is_none() && self.handle_list_key(&event) {
             return true;
         }
         if event.key == Key::Tab
@@ -282,6 +295,65 @@ impl<A: MakoApp> UiSession<A> {
             }
         };
         self.hovered_menu_row = Some(next);
+        true
+    }
+
+    fn handle_list_key(&mut self, event: &KeyEvent) -> bool {
+        if event.modifiers != Modifiers::default() {
+            return false;
+        }
+        let Some(focused) = self.focus_id.clone() else {
+            return false;
+        };
+        let Some((list_id, index, count)) =
+            self.resolved_tree()
+                .nodes
+                .iter()
+                .find_map(|node| match &node.kind {
+                    ResolvedKind::Button {
+                        id,
+                        list_item: Some(meta),
+                        ..
+                    } if id == &focused => Some((meta.list_id.clone(), meta.index, meta.count)),
+                    _ => None,
+                })
+        else {
+            return false;
+        };
+        let target = match event.key {
+            Key::ArrowUp => index.checked_sub(1),
+            Key::ArrowDown => (index + 1 < count).then_some(index + 1),
+            Key::Home => Some(0),
+            Key::End => count.checked_sub(1),
+            _ => return false,
+        };
+        let Some(target) = target else {
+            return true;
+        };
+        if target == index {
+            return true;
+        }
+        let next = self
+            .resolved_tree()
+            .nodes
+            .iter()
+            .find_map(|node| match &node.kind {
+                ResolvedKind::Button {
+                    id,
+                    list_item: Some(meta),
+                    disabled,
+                    on_press,
+                    ..
+                } if !*disabled && meta.list_id == list_id && meta.index == target => {
+                    Some((id.clone(), on_press.clone()))
+                }
+                _ => None,
+            });
+        if let Some((id, message)) = next {
+            self.focus_id = Some(id);
+            self.sync_text_edit_with_focus();
+            self.dispatch(message);
+        }
         true
     }
 

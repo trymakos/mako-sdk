@@ -254,5 +254,13 @@ The resize and native-dialog halves of B3c are now implemented; live manual veri
   button-menu shortcuts, popup dismissal and `Ctrl+A` remaining select-all in a focused
   `TextField`. Workspace: **95 tests pass**. Shortcut strings without a matching logical
   `Key` (for example function keys) are inert; menu submenus remain open.
-- Still open for B4: first-class ScrollView/List/Table/Sheet, menu submenus, and the manual
+- **Semantic List:** `Element::list(id, items, selected, on_select)` builds a vertical `List`
+  stack with row ids `{id}-{key}` and `ListItemMeta` on each button. Layout resolves it as
+  `ResolvedKind::List`; a11y attaches `Role::List` with `Role::ListItem` children (selected
+  state, `Click`/`Focus`), and focus lookup searches the nested nodes. Up/Down/Home/End move
+  focus and dispatch the target row's selection (exact modifiers only, boundary consumed);
+  pointer click focuses the row; Tab reaches each row. Headless tests cover pointer, keyboard,
+  nested List/ListItem structure, selected state and UIA-style actions; workspace: **99 tests
+  pass**. `List` is not used by the Settings panes yet, so there is no live UIA evidence.
+- Still open for B4: first-class ScrollView/Table/Sheet, menu submenus, and the manual
   checks recorded above.

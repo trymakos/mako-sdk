@@ -30,6 +30,16 @@ pub struct Stack<M> {
     pub dir: StackDir,
     pub style: LayoutStyle,
     pub children: Vec<Element<M>>,
+    /// When true, this stack is a semantic `List` container (see `Element::list`).
+    pub list: bool,
+}
+
+/// Position of a button inside a semantic `List`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListItemMeta {
+    pub list_id: String,
+    pub index: usize,
+    pub count: usize,
 }
 
 /// Uniform CSS-Grid container backed by `taffy`.
@@ -69,6 +79,8 @@ pub struct Button<M> {
     pub disabled: bool,
     pub circular: bool,
     pub col_span: u16,
+    /// Some when this button is a row of a semantic `List`.
+    pub list_item: Option<ListItemMeta>,
     pub opens_menu: Option<ContextMenu<M>>,
     pub style: LayoutStyle,
     pub on_press: M,
@@ -132,6 +144,7 @@ impl<M> Element<M> {
             dir: StackDir::Vertical,
             style: LayoutStyle::default(),
             children,
+            list: false,
         }
     }
 
@@ -141,6 +154,7 @@ impl<M> Element<M> {
             dir: StackDir::Horizontal,
             style: LayoutStyle::default(),
             children,
+            list: false,
         }
     }
 
@@ -180,6 +194,7 @@ impl<M> Element<M> {
             disabled: false,
             circular: false,
             col_span: 1,
+            list_item: None,
             opens_menu: None,
             style: LayoutStyle::default(),
             on_press,

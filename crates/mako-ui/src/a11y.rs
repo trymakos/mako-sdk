@@ -9,6 +9,7 @@ use mako_core::{Rect, Size};
 use mako_theme::ButtonRole;
 
 use crate::MakoApp;
+use crate::a11y_lists::{group_list_items, list_a11y_node, resolve_focus};
 use crate::resolved::{ResolvedKind, ResolvedNode, ResolvedTree};
 use crate::runtime::UiSession;
 use crate::text_field::{FieldEditView, char_len};
@@ -23,6 +24,8 @@ pub enum A11yRole {
     Label,
     Button,
     Tab,
+    List,
+    ListItem,
     Slider,
     Switch,
     RadioButton,
@@ -84,7 +87,7 @@ pub struct A11ySnapshot {
     pub descriptions: Vec<(u64, String)>,
 }
 
-fn fnv1a(text: &str) -> u64 {
+pub(crate) fn fnv1a(text: &str) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
     for byte in text.as_bytes() {
         hash ^= u64::from(*byte);
@@ -161,6 +164,8 @@ pub(crate) fn build_snapshot<M: Clone>(
     let mut numeric_ranges = Vec::new();
     let mut toggles = Vec::new();
     let mut descriptions = Vec::new();
+    let mut list_nodes: Vec<(String, u64)> = Vec::new();
+    let mut list_items: Vec<(String, u64)> = Vec::new();
 
     for (index, node) in tree.nodes.iter().enumerate() {
         match &node.kind {
@@ -172,6 +177,7 @@ pub(crate) fn build_snapshot<M: Clone>(
                 role,
                 toggle,
                 choice,
+                list_item,
                 tooltip,
                 selected,
                 disabled,
@@ -199,6 +205,9 @@ pub(crate) fn build_snapshot<M: Clone>(
                 } else if let Some(on) = choice {
                     toggles.push((node_id, *on));
                     A11yRole::RadioButton
+                } else if let Some(meta) = list_item {
+                    list_items.push((meta.list_id.clone(), node_id));
+                    A11yRole::ListItem
                 } else if *role == ButtonRole::ListRow {
                     A11yRole::Tab
                 } else {
@@ -346,10 +355,17 @@ pub(crate) fn build_snapshot<M: Clone>(
                 });
                 children.push(node_id);
             }
+            ResolvedKind::List { id } if laid_out(node) && visible(node, tree) => {
+                let entry = list_a11y_node(node, id);
+                list_nodes.push((id.clone(), entry.node_id));
+                children.push(entry.node_id);
+                nodes.push(entry);
+            }
             _ => {}
         }
     }
 
+    group_list_items(&mut nodes, &mut children, &list_nodes, &list_items);
     let root_id = A11Y_ROOT_NODE_ID;
     let root = A11yNode {
         node_id: root_id,
@@ -364,20 +380,7 @@ pub(crate) fn build_snapshot<M: Clone>(
         character_lengths: Vec::new(),
         selection: None,
     };
-    let focus = focused
-        .and_then(|id| {
-            let button = button_node_id(id);
-            if children.contains(&button) {
-                return Some(button);
-            }
-            let input = text_input_node_id(id);
-            if children.contains(&input) {
-                return Some(input);
-            }
-            let slider = slider_node_id(id);
-            children.contains(&slider).then_some(slider)
-        })
-        .unwrap_or(root_id);
+    let focus = resolve_focus(focused, &nodes, root_id);
     let mut all = Vec::with_capacity(nodes.len() + 1);
     all.push(root);
     all.extend(nodes);
