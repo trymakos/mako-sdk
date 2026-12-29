@@ -3,6 +3,7 @@
 //! Declarative MVU UI engine, `taffy` layout solver, canonical `ContextMenu`, and `PaintList` emitter.
 
 mod a11y;
+mod a11y_actions;
 mod anim;
 mod controls;
 mod element;
@@ -13,14 +14,16 @@ mod paint;
 mod paint_build;
 mod paint_button;
 mod popup_paint;
+mod render_frame;
 mod resolved;
 mod runtime;
 mod scaffold;
+mod slider;
 mod style;
 mod text_field;
 mod text_field_paint;
 
-pub use a11y::{A11Y_ROOT_NODE_ID, A11yAction, A11yNode, A11yRole, A11ySnapshot};
+pub use a11y::{A11Y_ROOT_NODE_ID, A11yAction, A11yNode, A11yNumeric, A11yRole, A11ySnapshot};
 pub use element::{
     Align, Button, Element, Grid, Justify, Label, LayoutStyle, Panel, Stack, StackDir, TextField,
     WindowScaffold,
@@ -33,6 +36,7 @@ pub use paint::{PaintCmd, PaintList, TextAlign, compute_dirty_rects};
 pub use popup_paint::{PopupAnim, build_animated_popup_paint_list, build_popup_paint_list};
 pub use resolved::{HitButton, MenuGeometry, ResolvedNode, ResolvedTree, resolve_popup};
 pub use runtime::{FrameOutput, UiSession};
+pub use slider::Slider;
 
 use mako_core::{ColorMode, Locale, QualityTier, Size, ThemeId};
 use mako_theme::ThemeSpec;

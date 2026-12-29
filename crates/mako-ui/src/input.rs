@@ -51,6 +51,9 @@ impl<A: MakoApp> UiSession<A> {
             self.hovered_menu_row = new_row;
             return changed;
         }
+        if self.drag_slider_to(point) {
+            return true;
+        }
         let next_traffic = self.resolved_tree().hit_traffic_light(point);
         let next_btn = if next_traffic.is_some() {
             None
@@ -88,6 +91,9 @@ impl<A: MakoApp> UiSession<A> {
         if self.focus_text_field_at(point) {
             return true;
         }
+        if self.focus_slider_at(point) {
+            return true;
+        }
         if let Some(traffic) = self.resolved_tree().hit_traffic_light(point) {
             let prev_p = self.pressed_button.take();
             self.pressed_traffic = Some(traffic);
@@ -116,6 +122,9 @@ impl<A: MakoApp> UiSession<A> {
     }
 
     pub fn handle_left_up(&mut self, point: Point) -> bool {
+        if self.release_slider() {
+            return true;
+        }
         if let Some(pressed_t) = self.pressed_traffic.take() {
             if self.resolved_tree().hit_traffic_light(point) == Some(pressed_t) {
                 match pressed_t {
@@ -190,6 +199,9 @@ impl<A: MakoApp> UiSession<A> {
             }
         }
         if self.active_popup.is_none() && self.handle_text_key(&event) {
+            return true;
+        }
+        if self.active_popup.is_none() && self.handle_slider_key(&event) {
             return true;
         }
         if event.key == Key::Tab

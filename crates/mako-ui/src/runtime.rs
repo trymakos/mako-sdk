@@ -7,8 +7,7 @@ use crate::anim::UiAnimator;
 use crate::element::Element;
 use crate::events::{Command, ContextMenu, HitZone, MenuItem, PopupAnchor, TrafficButton};
 use crate::layout::resolve_tree;
-use crate::paint::{PaintList, compute_dirty_rects};
-use crate::paint_build::{InteractionState, build_paint_list};
+use crate::paint::PaintList;
 use crate::popup_paint::build_popup_paint_list;
 use crate::resolved::{MenuGeometry, ResolvedTree, resolve_popup};
 use crate::text_field::TextEditState;
@@ -43,7 +42,7 @@ pub struct UiSession<A: MakoApp> {
     now_override: Option<i64>,
     window_size: Size,
     user_resized: bool,
-    active_window: bool,
+    pub(crate) active_window: bool,
     pub(crate) external_popup: bool,
     pub(crate) hovered_button: Option<String>,
     pub(crate) pressed_button: Option<String>,
@@ -57,8 +56,9 @@ pub struct UiSession<A: MakoApp> {
     pub(crate) hovered_menu_row: Option<usize>,
     pub(crate) focus_id: Option<String>,
     pub(crate) text_edit: Option<TextEditState>,
+    pub(crate) pressed_slider: Option<String>,
     last_tree: Option<ResolvedTree<A::Message>>,
-    last_paint: Option<PaintList>,
+    pub(crate) last_paint: Option<PaintList>,
     pub(crate) pending_commands: Vec<Command>,
 }
 
@@ -92,6 +92,7 @@ impl<A: MakoApp> UiSession<A> {
             hovered_menu_row: None,
             focus_id: None,
             text_edit: None,
+            pressed_slider: None,
             last_tree: None,
             last_paint: None,
             pending_commands: Vec::new(),
@@ -189,7 +190,9 @@ impl<A: MakoApp> UiSession<A> {
 
     pub fn cancel_pointer_press(&mut self) -> bool {
         let prev_p = self.pressed_button.take();
-        let changed = prev_p.is_some() || self.pressed_traffic.is_some();
+        let changed = prev_p.is_some()
+            || self.pressed_traffic.is_some()
+            || self.pressed_slider.take().is_some();
         self.pressed_traffic = None;
         if changed {
             self.anim.sync_button_targets(
@@ -348,52 +351,6 @@ impl<A: MakoApp> UiSession<A> {
             }
         }
         self.relayout_with_snap(theme_changed);
-    }
-
-    /// Builds the current frame's `PaintList`, localized dirty rects, and any needed window resize.
-    pub fn render_frame(&mut self) -> FrameOutput {
-        let prev_size = self.last_paint.as_ref().map(|p| p.size);
-        let inline_popup = if self.external_popup {
-            None
-        } else {
-            self.open_menu()
-        };
-        let tree = self.resolved_tree();
-        let state = InteractionState {
-            active_window: self.active_window,
-            hovered_button: self.hovered_button.as_deref(),
-            pressed_button: self.pressed_button.as_deref(),
-            hovered_traffic: self.hovered_traffic,
-            pressed_traffic: self.pressed_traffic,
-            inline_popup,
-            hovered_menu_row: self.hovered_menu_row,
-            anim: &self.anim,
-            live_window_size: self.window_size,
-            sidebar_t: self.anim.sidebar_t.value,
-            focused_button: self.focus_id.as_deref(),
-            field_edit: self.field_edit_view(),
-        };
-        let paint_list = build_paint_list(tree, &self.theme, &state);
-        let dirty_rects = compute_dirty_rects(self.last_paint.as_ref(), &paint_list);
-        let shadow_dirty = match &self.last_paint {
-            None => true,
-            Some(prev) => {
-                prev.size != paint_list.size || prev.commands.first() != paint_list.commands.first()
-            }
-        };
-        let resize_window_to = match prev_size {
-            Some(old) if old != paint_list.size => Some(paint_list.size),
-            None => Some(paint_list.size),
-            _ => None,
-        };
-        self.last_paint = Some(paint_list.clone());
-        FrameOutput {
-            paint_list,
-            dirty_rects,
-            shadow_dirty,
-            resize_window_to,
-            animating: self.is_animating(),
-        }
     }
 
     pub(crate) fn sync_sidebar_pill(&mut self) {

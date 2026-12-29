@@ -8,6 +8,7 @@ use crate::paint::{PaintCmd, PaintList, TextAlign};
 use crate::paint_button::paint_button_node;
 use crate::popup_paint::append_popup_commands;
 use crate::resolved::{MenuGeometry, ResolvedKind, ResolvedTree};
+use crate::slider::paint_slider;
 use crate::text_field::FieldEditView;
 use crate::text_field_paint::paint_text_field;
 
@@ -286,6 +287,23 @@ pub(crate) fn build_paint_list<M: Clone>(
             } => {
                 let edit = state.field_edit.filter(|edit| edit.field_id == id.as_str());
                 paint_text_field(&mut cmds, rect, value, placeholder, *font_size, edit, theme);
+            }
+            ResolvedKind::Slider {
+                id,
+                value,
+                min,
+                max,
+                ..
+            } => {
+                paint_slider(
+                    &mut cmds,
+                    rect,
+                    *value,
+                    *min,
+                    *max,
+                    state.focused_button == Some(id.as_str()),
+                    theme,
+                );
             }
             ResolvedKind::Label {
                 text,

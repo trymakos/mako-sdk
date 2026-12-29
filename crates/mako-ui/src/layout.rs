@@ -174,6 +174,33 @@ impl<M: Clone> TreeBuilder<M> {
                 ));
                 id
             }
+            Element::Slider(slider) => {
+                let mut style = convert_style(slider.style);
+                if style.size.width == Dimension::auto() {
+                    style.size.width = length(220.0);
+                }
+                if style.size.height == Dimension::auto() {
+                    style.size.height = length(26.0);
+                }
+                if sb {
+                    style.flex_shrink = 0.0;
+                }
+                let id = self.taffy.new_leaf(style).expect("taffy slider");
+                self.entries.push((
+                    id,
+                    sb,
+                    ResolvedKind::Slider {
+                        id: slider.id.clone(),
+                        label: slider.label.clone(),
+                        value: slider.value,
+                        min: slider.min,
+                        max: slider.max,
+                        step: slider.step,
+                        on_change: slider.on_change,
+                    },
+                ));
+                id
+            }
             Element::Label(lbl) => {
                 let mut style = convert_style(lbl.style);
                 if sb {
@@ -358,7 +385,8 @@ pub fn resolve_tree<M: Clone>(
         ResolvedKind::Divider => 4,
         ResolvedKind::Button { .. }
         | ResolvedKind::Label { .. }
-        | ResolvedKind::TextField { .. } => 5,
+        | ResolvedKind::TextField { .. }
+        | ResolvedKind::Slider { .. } => 5,
     });
 
     ResolvedTree {

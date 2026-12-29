@@ -166,10 +166,20 @@ pub(crate) fn drain_actions<A: MakoApp>(session: &mut UiSession<A>, hwnd: HWND) 
                 }
                 changed |= session.perform_a11y_action(request.target_node.0, A11yAction::Focus);
             }
-            Action::SetValue => {
-                if let Some(ActionData::Value(value)) = request.data {
+            Action::SetValue => match request.data {
+                Some(ActionData::Value(value)) => {
                     changed |= session.a11y_set_value(request.target_node.0, value.as_ref());
                 }
+                Some(ActionData::NumericValue(value)) => {
+                    changed |= session.a11y_set_slider_value(request.target_node.0, value);
+                }
+                _ => {}
+            },
+            Action::Increment => {
+                changed |= session.a11y_step_slider(request.target_node.0, 1.0);
+            }
+            Action::Decrement => {
+                changed |= session.a11y_step_slider(request.target_node.0, -1.0);
             }
             Action::SetTextSelection => {
                 if let Some(ActionData::SetTextSelection(selection)) = request.data {
@@ -219,6 +229,7 @@ fn build_update(snapshot: &A11ySnapshot, scale: f32, shadow_margin: f32) -> Tree
             A11yRole::Label => Role::Label,
             A11yRole::Button => Role::Button,
             A11yRole::Tab => Role::Tab,
+            A11yRole::Slider => Role::Slider,
             A11yRole::TextInput => Role::TextInput,
             A11yRole::TextRun => Role::TextRun,
         };
@@ -229,7 +240,7 @@ fn build_update(snapshot: &A11ySnapshot, scale: f32, shadow_margin: f32) -> Tree
                     ak_node.set_value(value.as_str());
                 }
             }
-            A11yRole::Window | A11yRole::Button | A11yRole::Tab => {
+            A11yRole::Window | A11yRole::Button | A11yRole::Tab | A11yRole::Slider => {
                 ak_node.set_label(node.label.as_str())
             }
             A11yRole::TextInput => {
@@ -267,6 +278,17 @@ fn build_update(snapshot: &A11ySnapshot, scale: f32, shadow_margin: f32) -> Tree
         if role == Role::Tab {
             ak_node.set_selected(node.selected);
         }
+        if let Some(numeric) = snapshot
+            .numeric_ranges
+            .iter()
+            .find(|(id, _)| *id == node.node_id)
+            .map(|(_, numeric)| *numeric)
+        {
+            ak_node.set_numeric_value(numeric.value);
+            ak_node.set_min_numeric_value(numeric.min);
+            ak_node.set_max_numeric_value(numeric.max);
+            ak_node.set_numeric_value_step(numeric.step);
+        }
         ak_node.set_bounds(bounds_for(node, snapshot.window_size, scale, shadow_margin));
         if !node.children.is_empty() {
             ak_node.set_children(
@@ -282,6 +304,8 @@ fn build_update(snapshot: &A11ySnapshot, scale: f32, shadow_margin: f32) -> Tree
                 A11yAction::Focus => Action::Focus,
                 A11yAction::SetValue => Action::SetValue,
                 A11yAction::SetTextSelection => Action::SetTextSelection,
+                A11yAction::Increment => Action::Increment,
+                A11yAction::Decrement => Action::Decrement,
             });
         }
         nodes.push((NodeId(node.node_id), ak_node));

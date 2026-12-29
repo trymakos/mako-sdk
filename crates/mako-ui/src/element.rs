@@ -155,6 +155,7 @@ pub enum Element<M> {
     Grid(Grid<M>),
     Button(Button<M>),
     TextField(TextField<M>),
+    Slider(crate::slider::Slider<M>),
     Label(Label),
     Panel(Panel<M>),
     Divider,

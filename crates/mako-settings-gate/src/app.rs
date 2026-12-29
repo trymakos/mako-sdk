@@ -13,20 +13,34 @@ pub enum Section {
     Appearance,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct State {
     pub section: Section,
     pub launch_at_login: bool,
     pub run_as_admin: bool,
     pub display_name: String,
+    pub dock_icon_size: f32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            section: Section::default(),
+            launch_at_login: false,
+            run_as_admin: false,
+            display_name: String::new(),
+            dock_icon_size: 48.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum Msg {
     Section(Section),
     ToggleLogin,
     ToggleAdmin,
     DisplayName(String),
+    DockIconSize(f32),
     SetTheme(ThemeId),
     SetColor(ColorMode),
     SetQuality(QualityTier),
@@ -54,6 +68,10 @@ impl SettingsGateApp {
     pub fn display_name(&self) -> &str {
         &self.state.display_name
     }
+
+    pub fn dock_icon_size(&self) -> f32 {
+        self.state.dock_icon_size
+    }
 }
 
 impl MakoApp for SettingsGateApp {
@@ -77,6 +95,7 @@ impl MakoApp for SettingsGateApp {
             Msg::ToggleLogin => self.state.launch_at_login = !self.state.launch_at_login,
             Msg::ToggleAdmin => self.state.run_as_admin = !self.state.run_as_admin,
             Msg::DisplayName(name) => self.state.display_name = name,
+            Msg::DockIconSize(size) => self.state.dock_icon_size = size,
             Msg::SetTheme(theme) => return vec![Command::SetTheme(theme)],
             Msg::SetColor(mode) => return vec![Command::SetColorMode(mode)],
             Msg::SetQuality(quality) => return vec![Command::SetQuality(quality)],
@@ -244,6 +263,17 @@ impl SettingsGateApp {
                 })
             },
         );
+        let icon_size = Element::slider(
+            "dock-icon-size",
+            s.dock_icon_size_label,
+            self.state.dock_icon_size,
+            32.0,
+            64.0,
+            2.0,
+            Msg::DockIconSize,
+        )
+        .style(LayoutStyle::default().width(220.0).height(26.0))
+        .into_element();
 
         self.pane(
             s.section_appearance,
@@ -251,6 +281,7 @@ impl SettingsGateApp {
                 row(s.theme_label, theme),
                 row(s.color_label, color),
                 row(s.quality_label, quality),
+                row(s.dock_icon_size_label, icon_size),
                 Label::new(s.validator_note)
                     .font_size(11.0)
                     .secondary()

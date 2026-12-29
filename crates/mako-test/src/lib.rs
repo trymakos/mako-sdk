@@ -250,6 +250,22 @@ impl<A: MakoApp> TestHarness<A> {
         self.session.a11y_set_text_selection(node_id, anchor, focus)
     }
 
+    pub fn a11y_set_slider_value(&mut self, node_id: u64, value: f64) -> bool {
+        self.session.a11y_set_slider_value(node_id, value)
+    }
+
+    pub fn a11y_step_slider(&mut self, node_id: u64, steps: f64) -> bool {
+        self.session.a11y_step_slider(node_id, steps)
+    }
+
+    pub fn press_at(&mut self, point: Point) -> bool {
+        self.session.handle_left_down(point)
+    }
+
+    pub fn release_at(&mut self, point: Point) -> bool {
+        self.session.handle_left_up(point)
+    }
+
     pub fn render(&mut self) -> FrameOutput {
         self.session.render_frame()
     }

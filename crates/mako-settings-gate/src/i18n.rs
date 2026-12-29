@@ -26,6 +26,7 @@ pub struct Strings {
     pub quality_high: &'static str,
     pub quality_balanced: &'static str,
     pub quality_lite: &'static str,
+    pub dock_icon_size_label: &'static str,
 }
 
 pub const EN_US: Strings = Strings {
@@ -52,6 +53,7 @@ pub const EN_US: Strings = Strings {
     quality_high: "High",
     quality_balanced: "Balanced",
     quality_lite: "Lite",
+    dock_icon_size_label: "Dock icon size",
 };
 
 pub const PT_BR: Strings = Strings {
@@ -78,6 +80,7 @@ pub const PT_BR: Strings = Strings {
     quality_high: "Alta",
     quality_balanced: "Equilibrada",
     quality_lite: "Leve",
+    dock_icon_size_label: "Tamanho dos ícones do Dock",
 };
 
 pub const fn strings(locale: Locale) -> &'static Strings {

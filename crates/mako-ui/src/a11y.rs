@@ -23,6 +23,7 @@ pub enum A11yRole {
     Label,
     Button,
     Tab,
+    Slider,
     TextInput,
     TextRun,
 }
@@ -34,6 +35,8 @@ pub enum A11yAction {
     Focus,
     SetValue,
     SetTextSelection,
+    Increment,
+    Decrement,
 }
 
 /// One node in an accessibility snapshot. `bounds` are body DIPs excluding the shadow margin;
@@ -53,6 +56,15 @@ pub struct A11yNode {
     pub selection: Option<(usize, usize)>,
 }
 
+/// Numeric range metadata exposed by a slider.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct A11yNumeric {
+    pub value: f64,
+    pub min: f64,
+    pub max: f64,
+    pub step: f64,
+}
+
 /// Full accessibility snapshot of the current frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct A11ySnapshot {
@@ -62,6 +74,8 @@ pub struct A11ySnapshot {
     pub focus: u64,
     /// Root first, followed by exposed descendants.
     pub nodes: Vec<A11yNode>,
+    /// Numeric ranges for slider nodes, keyed by node id.
+    pub numeric_ranges: Vec<(u64, A11yNumeric)>,
 }
 
 fn fnv1a(text: &str) -> u64 {
@@ -73,8 +87,12 @@ fn fnv1a(text: &str) -> u64 {
     hash
 }
 
-fn button_node_id(id: &str) -> u64 {
+pub(crate) fn button_node_id(id: &str) -> u64 {
     fnv1a(&format!("button:{id}")) | 2
+}
+
+pub(crate) fn slider_node_id(id: &str) -> u64 {
+    fnv1a(&format!("slider:{id}")) | 2
 }
 
 pub(crate) fn text_input_node_id(id: &str) -> u64 {
@@ -96,7 +114,7 @@ fn laid_out<M>(node: &ResolvedNode<M>) -> bool {
     node.rect.width > 0.0 && node.rect.height > 0.0
 }
 
-fn visible<M>(node: &ResolvedNode<M>, tree: &ResolvedTree<M>) -> bool {
+pub(crate) fn visible<M>(node: &ResolvedNode<M>, tree: &ResolvedTree<M>) -> bool {
     if !node.in_sidebar_body {
         return true;
     }
@@ -134,6 +152,7 @@ pub(crate) fn build_snapshot<M: Clone>(
     let mut nodes = Vec::new();
     let mut children = Vec::new();
     let mut seen = HashSet::new();
+    let mut numeric_ranges = Vec::new();
 
     for (index, node) in tree.nodes.iter().enumerate() {
         match &node.kind {
@@ -234,6 +253,51 @@ pub(crate) fn build_snapshot<M: Clone>(
                 });
                 children.push(input_id);
             }
+            ResolvedKind::Slider {
+                id,
+                label,
+                value,
+                min,
+                max,
+                step,
+                ..
+            } => {
+                if !laid_out(node) || !visible(node, tree) {
+                    continue;
+                }
+                let node_id = slider_node_id(id);
+                if !seen.insert(node_id) {
+                    continue;
+                }
+                nodes.push(A11yNode {
+                    node_id,
+                    role: A11yRole::Slider,
+                    label: label.clone(),
+                    value: None,
+                    bounds: node.rect,
+                    disabled: false,
+                    actions: vec![
+                        A11yAction::Focus,
+                        A11yAction::SetValue,
+                        A11yAction::Increment,
+                        A11yAction::Decrement,
+                    ],
+                    children: Vec::new(),
+                    selected: false,
+                    character_lengths: Vec::new(),
+                    selection: None,
+                });
+                numeric_ranges.push((
+                    node_id,
+                    A11yNumeric {
+                        value: f64::from(*value),
+                        min: f64::from(*min),
+                        max: f64::from(*max),
+                        step: f64::from(*step),
+                    },
+                ));
+                children.push(node_id);
+            }
             ResolvedKind::Label { id, text, .. } => {
                 if text.is_empty() || !laid_out(node) || !visible(node, tree) {
                     continue;
@@ -282,7 +346,11 @@ pub(crate) fn build_snapshot<M: Clone>(
                 return Some(button);
             }
             let input = text_input_node_id(id);
-            children.contains(&input).then_some(input)
+            if children.contains(&input) {
+                return Some(input);
+            }
+            let slider = slider_node_id(id);
+            children.contains(&slider).then_some(slider)
         })
         .unwrap_or(root_id);
     let mut all = Vec::with_capacity(nodes.len() + 1);
@@ -293,6 +361,7 @@ pub(crate) fn build_snapshot<M: Clone>(
         window_size,
         focus,
         nodes: all,
+        numeric_ranges,
     }
 }
 
@@ -330,6 +399,7 @@ impl<A: MakoApp> UiSession<A> {
                     id
                 }
                 ResolvedKind::TextField { id, .. } if laid_out(node) && visible(node, tree) => id,
+                ResolvedKind::Slider { id, .. } if laid_out(node) && visible(node, tree) => id,
                 _ => continue,
             };
             if ids.iter().any(|seen| seen == id) {
@@ -369,93 +439,6 @@ impl<A: MakoApp> UiSession<A> {
             None => ids.len() - 1,
         };
         self.focus_id = Some(ids[next].clone());
-        self.sync_text_edit_with_focus();
-        true
-    }
-
-    pub(crate) fn activate_focused_button(&mut self) -> bool {
-        let Some(focus) = self.focus_id.clone() else {
-            return false;
-        };
-        let message = self.resolved_tree().nodes.iter().find_map(|node| {
-            let ResolvedKind::Button {
-                id,
-                disabled,
-                opens_menu,
-                on_press,
-                ..
-            } = &node.kind
-            else {
-                return None;
-            };
-            if id != &focus
-                || *disabled
-                || opens_menu.is_some()
-                || !visible(node, self.resolved_tree())
-            {
-                return None;
-            }
-            Some(on_press.clone())
-        });
-        let Some(message) = message else {
-            return false;
-        };
-        self.dispatch(message);
-        true
-    }
-
-    /// Performs a UIA-style action against a node id. Returns whether anything changed.
-    pub fn perform_a11y_action(&mut self, node_id: u64, action: A11yAction) -> bool {
-        let target = self.resolved_tree().nodes.iter().find_map(|node| {
-            let ResolvedKind::Button {
-                id,
-                disabled,
-                opens_menu,
-                on_press,
-                ..
-            } = &node.kind
-            else {
-                return None;
-            };
-            (button_node_id(id) == node_id
-                && !*disabled
-                && opens_menu.is_none()
-                && visible(node, self.resolved_tree()))
-            .then(|| (id.clone(), on_press.clone()))
-        });
-        if let Some((id, message)) = target {
-            return match action {
-                A11yAction::Click => {
-                    self.dispatch(message);
-                    true
-                }
-                A11yAction::Focus => {
-                    self.finish_ime_composition();
-                    self.focus_id = Some(id);
-                    self.sync_text_edit_with_focus();
-                    true
-                }
-                _ => false,
-            };
-        }
-        let field = self
-            .resolved_tree()
-            .nodes
-            .iter()
-            .find_map(|node| match &node.kind {
-                ResolvedKind::TextField { id, .. } if text_input_node_id(id) == node_id => {
-                    Some(id.clone())
-                }
-                _ => None,
-            });
-        let Some(id) = field else {
-            return false;
-        };
-        if !matches!(action, A11yAction::Click | A11yAction::Focus) {
-            return false;
-        }
-        self.finish_ime_composition();
-        self.focus_id = Some(id);
         self.sync_text_edit_with_focus();
         true
     }

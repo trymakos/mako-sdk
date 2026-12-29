@@ -43,6 +43,15 @@ pub enum ResolvedKind<M> {
         font_size: f32,
         on_change: fn(String) -> M,
     },
+    Slider {
+        id: String,
+        label: String,
+        value: f32,
+        min: f32,
+        max: f32,
+        step: f32,
+        on_change: fn(f32) -> M,
+    },
     Label {
         id: Option<String>,
         text: String,
@@ -147,6 +156,7 @@ impl<M: Clone> ResolvedTree<M> {
         self.nodes.iter().find_map(|node| match &node.kind {
             ResolvedKind::Button { id, .. } if id == target => Some(node.rect),
             ResolvedKind::TextField { id, .. } if id == target => Some(node.rect),
+            ResolvedKind::Slider { id, .. } if id == target => Some(node.rect),
             ResolvedKind::Label { id: Some(id), .. } if id == target => Some(node.rect),
             ResolvedKind::Container { id: Some(id) } if id == target => Some(node.rect),
             _ => None,

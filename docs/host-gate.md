@@ -201,6 +201,14 @@ The resize and native-dialog halves of B3c are now implemented; live manual veri
   `Geral` (`selected=True`) and `Aparência` (`selected=False`), both with
   `SelectionItemPattern`. Calling `Select` on `Aparência` made `Geral=False` and `Aparência=True`
   and replaced the pane texts with `Tema`, `Cor`, `Qualidade`; the process stayed alive.
-- Still open for B4: first-class Toggle/Slider/SegmentedControl/ScrollView/List/Table/Sheet/Tooltip,
+- **First-class Slider** (`slider.rs`, `A11yRole::Slider`): `min/max/step` quantization, track/knob
+  painting, pointer click/drag, Left/Right/Up/Down/Home/End, focus ring, and AccessKit numeric
+  value/min/max/step with `RangeValuePattern` plus `SetValue`/`Increment`/`Decrement`/`Focus`.
+  The Settings Appearance pane uses it for Dock icon size (32–64 by 2, default 48).
+  Headless tests cover keyboard bounds, pointer click/drag and the numeric a11y snapshot;
+  live UIA reports `RangeValuePattern` with value 48, min 32, max 64, small/large change 2,
+  `IsReadOnly=False`, `SetValue(60)` → 60 and `SetValue(32)` → 32 while the process stays alive.
+  Workspace: **84 tests pass**.
+- Still open for B4: first-class Toggle/SegmentedControl/ScrollView/List/Table/Sheet/Tooltip,
   menu submenus/accelerators, scaffold `inspector`/`status_bar`, and the manual checks recorded
   above.

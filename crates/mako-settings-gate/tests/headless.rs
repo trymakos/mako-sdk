@@ -124,3 +124,35 @@ fn sidebar_tabs_expose_selection_and_activate_via_a11y_click() {
     assert!(!general.selected);
     assert!(appearance.selected);
 }
+
+#[test]
+fn appearance_slider_exposes_range_and_updates_dock_icon_size() {
+    let mut harness = TestHarness::new(SettingsGateApp::default());
+    harness.click("nav-appearance");
+    assert_eq!(harness.app().dock_icon_size(), 48.0);
+
+    let snapshot = harness.accessibility_snapshot();
+    let slider = snapshot
+        .nodes
+        .iter()
+        .find(|node| node.role == A11yRole::Slider)
+        .expect("dock icon size slider");
+    let numeric = snapshot
+        .numeric_ranges
+        .iter()
+        .find(|(id, _)| *id == slider.node_id)
+        .map(|(_, numeric)| *numeric)
+        .expect("slider numeric range");
+    assert_eq!(
+        (numeric.value, numeric.min, numeric.max, numeric.step),
+        (48.0, 32.0, 64.0, 2.0)
+    );
+
+    assert!(harness.a11y_set_slider_value(slider.node_id, 60.0));
+    assert_eq!(harness.app().dock_icon_size(), 60.0);
+    assert!(harness.perform_a11y_action(slider.node_id, A11yAction::Focus));
+    assert_eq!(harness.focus_id(), Some("dock-icon-size"));
+    harness.press_key(Key::ArrowRight, Modifiers::default());
+    assert_eq!(harness.app().dock_icon_size(), 62.0);
+    harness.assert_no_clipped_buttons();
+}
