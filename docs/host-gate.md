@@ -138,6 +138,40 @@ B3a's code is now in the SDK. **The gate verdict does not change yet**: B3b (tex
 - IME/text input and resize/dialogs are B3b/B3c and are untouched so far.
 - The calculator still pins `v0.2.0`; no new SDK tag was cut.
 
+## B3b implementation (2026-12-29; manual IME/Narrator checks pending)
+
+The text/focus/IME half of B3 is now implemented in the SDK. **B3/B4 remain open** because the
+manual IME, Narrator and physical input checks have not all been performed.
+
+- **TextField and editing:** `Element::text_field` renders a single-line field with background,
+  border, focus caret, selection highlight and inline preedit. The edit machine is Unicode-scalar
+  safe: caret/selection, Backspace/Delete, Left/Right/Home/End, Shift selection, Ctrl+A/C/V/X,
+  mouse click focus/caret placement and `on_change(full text)`. Whitespace/no-newline paste is
+  sanitised; focus is pruned with the control.
+- **Windows input:** VK mappings for Left/Right/Home/End/Ctrl+A/X; `WM_CHAR` surrogate pairs are
+  combined (non-BMP characters insert as one scalar). The host routes clipboard reads to the
+  focused field and falls back to `MakoApp::on_paste` when none is focused.
+- **IME:** reducer in `mako-ui/src/text_field/ime.rs` (preedit/commit/cancel/focus-loss commit);
+  Win32 `WinIme` uses `ImmGetContext`/`ImmGetCompositionStringW` for `GCS_RESULTSTR`/`GCS_COMPSTR`,
+  suppresses the default composition window, suppresses `WM_IME_CHAR` duplicates and positions
+  inline composition and the native candidate window from the field caret in client pixels.
+  Real Pinyin/third-party IME behaviour is still manual.
+- **AccessKit text:** `A11yRole::{TextInput, TextRun}`, character-length runs, text selection,
+  `Focus`/`SetValue`/`SetTextSelection` actions and UI-thread action routing. The UIA provider
+  reports `ValuePattern` and `TextPattern`.
+- **Tests:** workspace **79 tests pass**; `fmt` clean, clippy `-D warnings` clean. New suites cover
+  Unicode editing/selection, clipboard/Tab order, mouse caret, IME reducer, the TextInput/TextRun
+  snapshot, UIA SetValue/SetTextSelection and surrogate pairs.
+- **Live checks** (release `mako-settings-validator.exe`, OS locale pt-BR):
+  the Display name field appears as `ControlType.Edit` named `Digite um nome`, with
+  `ValuePattern` + `TextPattern`, `IsReadOnly=False`. `ValuePattern.SetValue("Mako")` changed the
+  value; a posted hit-test click plus two `WM_CHAR`s produced `MakoXY`; after `SetValue`,
+  `TextPattern.DocumentRange.GetText(-1)` returned `Mako` and `DocumentRange.Select()` produced
+  selection text `Mako`; the process stayed alive.
+- **Still manual/pending:** Microsoft Pinyin + a third-party IME (composition/candidate placement,
+  focus loss, dead keys/AltGr), Narrator speech, physical keyboard/pointer input, native clipboard
+  round-trip and the 125–200% DPI drag/visual pass. B3d Linux/AT-SPI remains.
+
 ## B3c implementation (2026-12-29; manual verification pending)
 
 The resize and native-dialog halves of B3c are now implemented; live manual verification is still open.

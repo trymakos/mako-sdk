@@ -18,6 +18,7 @@ pub struct State {
     pub section: Section,
     pub launch_at_login: bool,
     pub run_as_admin: bool,
+    pub display_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,6 +26,7 @@ pub enum Msg {
     Section(Section),
     ToggleLogin,
     ToggleAdmin,
+    DisplayName(String),
     SetTheme(ThemeId),
     SetColor(ColorMode),
     SetQuality(QualityTier),
@@ -48,6 +50,10 @@ impl SettingsGateApp {
     pub fn run_as_admin(&self) -> bool {
         self.state.run_as_admin
     }
+
+    pub fn display_name(&self) -> &str {
+        &self.state.display_name
+    }
 }
 
 impl MakoApp for SettingsGateApp {
@@ -70,6 +76,7 @@ impl MakoApp for SettingsGateApp {
             Msg::Section(section) => self.state.section = section,
             Msg::ToggleLogin => self.state.launch_at_login = !self.state.launch_at_login,
             Msg::ToggleAdmin => self.state.run_as_admin = !self.state.run_as_admin,
+            Msg::DisplayName(name) => self.state.display_name = name,
             Msg::SetTheme(theme) => return vec![Command::SetTheme(theme)],
             Msg::SetColor(mode) => return vec![Command::SetColorMode(mode)],
             Msg::SetQuality(quality) => return vec![Command::SetQuality(quality)],
@@ -145,6 +152,17 @@ impl SettingsGateApp {
                     .font_size(12.5)
                     .secondary()
                     .into_element(),
+                Label::new(s.display_name_label)
+                    .font_size(12.5)
+                    .into_element(),
+                Element::text_field(
+                    "general-display-name",
+                    self.state.display_name.as_str(),
+                    s.display_name_hint,
+                    Msg::DisplayName,
+                )
+                .style(LayoutStyle::default().width(320.0))
+                .into_element(),
                 Element::toggle_row(
                     "toggle-login",
                     s.login_label,

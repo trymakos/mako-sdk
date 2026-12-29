@@ -1,6 +1,7 @@
-use mako_core::{ColorMode, QualityTier, ThemeId};
+use mako_core::{ColorMode, Point, QualityTier, ThemeId};
 use mako_settings_gate::app::{Section, SettingsGateApp};
 use mako_test::TestHarness;
+use mako_ui::{A11yRole, Key, Modifiers};
 
 #[test]
 fn appearance_controls_apply_live_and_do_not_clip() {
@@ -62,4 +63,30 @@ fn both_locales_render_the_validator() {
         h.assert_no_clipped_buttons();
         assert!(!h.render().paint_list.commands.is_empty());
     }
+}
+
+#[test]
+fn general_display_name_accepts_keyboard_input_and_is_accessible() {
+    let mut harness = TestHarness::new(SettingsGateApp::default());
+    let rect = harness.rect("general-display-name");
+    harness.click_at(Point::new(
+        rect.x + rect.width - 12.0,
+        rect.y + rect.height * 0.5,
+    ));
+    assert_eq!(harness.focus_id(), Some("general-display-name"));
+
+    for character in "Mako".chars() {
+        harness.press_key(Key::Character(character.to_string()), Modifiers::default());
+    }
+    assert_eq!(harness.app().display_name(), "Mako");
+    harness.assert_no_clipped_buttons();
+
+    let snapshot = harness.accessibility_snapshot();
+    let input = snapshot
+        .nodes
+        .iter()
+        .find(|node| node.role == A11yRole::TextInput)
+        .expect("display-name text input");
+    assert_eq!(input.value.as_deref(), Some("Mako"));
+    assert_eq!(input.selection, Some((4, 4)));
 }

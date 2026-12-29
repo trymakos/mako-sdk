@@ -13,13 +13,16 @@ What it proves today:
 - `WindowScaffold` sidebar + classic button/panel/label composition.
 - Composite SDK controls `Element::segmented_control` and `Element::toggle_row`.
 - Live theme, color-mode and quality changes through `Command::SetTheme` / `SetColorMode` / `SetQuality`.
-- General toggles keep state in memory; they do not change Windows.
+- General toggles and an in-memory **Display name** `TextField` keep state in memory; they do not change Windows.
+- Keyboard/pointer text editing and the AccessKit tree (Window/Label/Button/TextInput + TextRun) with UIA `Invoke`, `ValuePattern` and `TextPattern` on Windows.
+- The app opts into free user resizing (`resizable`/`min_size`); native dialog commands exist in the SDK but are not used by this slice.
 
 What it does **not** yet prove (blocked by the host gate `docs/host-gate.md`):
 
-- Screen-reader/keyboard-only use: no AccessKit tree, focus model or focus ring yet.
-- Editable text/IME: no `TextField`, caret/selection or IME.
-- Free user resizing and native dialogs.
+- Manual Narrator/focus sessions and a physical drag at 125–200% DPI (the protocol and headless paths are tested).
+- Real IME composition (Microsoft Pinyin + a third-party IME); the reducer and Win32 `WM_IME_*` host exist but still need a manual IME pass.
+- Sidebar navigation rows (`ListRow`) still have no screen-reader role, so pane navigation is not yet screen-reader complete.
+- Native dialogs are not exercised by this app.
 - First-class Toggle/Slider/Segmented/ScrollView/List/Table/Sheet widgets; the two controls here are composite helpers over buttons.
 
 This is a validator slice, not the production Settings app and not a closed Phase 1.
