@@ -298,12 +298,15 @@ impl<A: MakoApp> UiSession<A> {
         {
             return Some(message);
         }
-        tree.nodes.iter().find_map(|node| match &node.kind {
-            ResolvedKind::Button {
-                opens_menu: Some(menu),
-                ..
-            } => menu.accelerator(event),
-            _ => None,
-        })
+        tree.nodes
+            .iter()
+            .filter(|node| node.rect.width > 0.0 && node.rect.height > 0.0)
+            .find_map(|node| match &node.kind {
+                ResolvedKind::Button {
+                    opens_menu: Some(menu),
+                    ..
+                } => menu.accelerator(event),
+                _ => None,
+            })
     }
 }
