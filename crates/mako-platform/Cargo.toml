@@ -6,17 +6,18 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+accesskit.workspace = true
 mako-core.workspace = true
 mako-render-cpu.workspace = true
 mako-theme.workspace = true
 mako-ui.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-accesskit.workspace = true
 accesskit_windows.workspace = true
 windows-sys.workspace = true
 
 [target.'cfg(not(windows))'.dependencies]
+accesskit_winit.workspace = true
 arboard.workspace = true
 softbuffer.workspace = true
 winit.workspace = true

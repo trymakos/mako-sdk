@@ -33,6 +33,7 @@ softbuffer = "0.4.8"
 arboard = { version = "3.7", default-features = false }
 accesskit = "0.25.2"
 accesskit_windows = "0.35.3"
+accesskit_winit = "0.34.3"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Globalization",

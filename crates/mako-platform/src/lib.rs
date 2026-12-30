@@ -1,8 +1,12 @@
 //! Cross-platform event-driven window host (ultra-light Win32 layered on Windows; winit on Linux).
 
+mod a11y_tree;
 mod idle_policy;
 #[cfg(not(windows))]
+mod linux_a11y;
+#[cfg(not(windows))]
 mod linux_host;
+pub mod linux_support;
 #[cfg(windows)]
 mod win_a11y;
 #[cfg(windows)]
