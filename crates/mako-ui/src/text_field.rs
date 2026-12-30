@@ -137,7 +137,7 @@ impl<A: MakoApp> UiSession<A> {
 
     fn field_info_at(&self, point: Point) -> Option<FieldInfo<A::Message>> {
         self.resolved_tree()
-            .nodes
+            .interactive_nodes()
             .iter()
             .rev()
             .find_map(|node| match &node.kind {
@@ -147,13 +147,17 @@ impl<A: MakoApp> UiSession<A> {
                     font_size,
                     on_change,
                     ..
-                } if node.rect.contains(point) => Some(FieldInfo {
-                    id: id.clone(),
-                    rect: node.rect,
-                    value: value.clone(),
-                    font_size: *font_size,
-                    on_change: *on_change,
-                }),
+                } if node.rect.contains(point)
+                    && node.scroll_clip.is_none_or(|vp| vp.contains(point)) =>
+                {
+                    Some(FieldInfo {
+                        id: id.clone(),
+                        rect: node.rect,
+                        value: value.clone(),
+                        font_size: *font_size,
+                        on_change: *on_change,
+                    })
+                }
                 _ => None,
             })
     }

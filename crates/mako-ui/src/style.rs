@@ -1,4 +1,8 @@
 use mako_core::Edges;
+use taffy::prelude::{
+    AlignItems, Dimension, JustifyContent, LengthPercentage, LengthPercentageAuto,
+    Rect as TaffyRect, Size as TaffySize, Style, length,
+};
 
 /// Stack layout axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -92,5 +96,58 @@ impl LayoutStyle {
     pub fn justify(mut self, j: Justify) -> Self {
         self.justify = j;
         self
+    }
+}
+
+pub(crate) fn convert_style(s: LayoutStyle) -> Style {
+    Style {
+        size: TaffySize {
+            width: s.width.map(length).unwrap_or(Dimension::auto()),
+            height: s.height.map(length).unwrap_or(Dimension::auto()),
+        },
+        min_size: TaffySize {
+            width: s
+                .min_width
+                .map(length)
+                .unwrap_or(LengthPercentageAuto::auto()),
+            height: s
+                .min_height
+                .map(length)
+                .unwrap_or(LengthPercentageAuto::auto()),
+        },
+        padding: to_taffy_rect(s.padding),
+        margin: to_taffy_margin(s.margin),
+        flex_grow: s.grow,
+        align_items: match s.align {
+            Align::Stretch => AlignItems::STRETCH,
+            Align::Start => AlignItems::FLEX_START,
+            Align::Center => AlignItems::CENTER,
+            Align::End => AlignItems::FLEX_END,
+        },
+        justify_content: match s.justify {
+            Justify::Start => JustifyContent::FLEX_START,
+            Justify::Center => JustifyContent::CENTER,
+            Justify::End => JustifyContent::FLEX_END,
+            Justify::SpaceBetween => JustifyContent::SPACE_BETWEEN,
+        },
+        ..Style::default()
+    }
+}
+
+pub(crate) fn to_taffy_rect(e: Edges) -> TaffyRect<LengthPercentage> {
+    TaffyRect {
+        top: length(e.top),
+        right: length(e.right),
+        bottom: length(e.bottom),
+        left: length(e.left),
+    }
+}
+
+pub(crate) fn to_taffy_margin(e: Edges) -> TaffyRect<LengthPercentageAuto> {
+    TaffyRect {
+        top: length(e.top),
+        right: length(e.right),
+        bottom: length(e.bottom),
+        left: length(e.left),
     }
 }

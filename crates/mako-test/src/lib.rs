@@ -141,6 +141,14 @@ impl<A: MakoApp> TestHarness<A> {
         self.session.sidebar_max_scroll()
     }
 
+    pub fn scroll_offset(&self, id: &str) -> f32 {
+        self.session.scroll_offset(id)
+    }
+
+    pub fn scroll_max(&self, id: &str) -> f32 {
+        self.session.scroll_max(id)
+    }
+
     pub fn click(&mut self, id: &str) {
         let rect = self.rect(id);
         let center = Point::new(rect.x + rect.width * 0.5, rect.y + rect.height * 0.5);

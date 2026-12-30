@@ -124,6 +124,11 @@ fn laid_out<M>(node: &ResolvedNode<M>) -> bool {
 }
 
 pub(crate) fn visible<M>(node: &ResolvedNode<M>, tree: &ResolvedTree<M>) -> bool {
+    if let Some(vp) = node.scroll_clip
+        && (node.rect.bottom() < vp.y - 2.0 || node.rect.y > vp.bottom() + 2.0)
+    {
+        return false;
+    }
     if !node.in_sidebar_body {
         return true;
     }

@@ -1,16 +1,17 @@
 use std::collections::HashMap;
 
-use mako_core::{Edges, Point, Rect, Size};
+use mako_core::{Point, Rect, Size};
 use mako_theme::ThemeSpec;
 use taffy::prelude::{
-    AlignItems, AvailableSpace, Dimension, Display, FlexDirection, GridPlacement, JustifyContent,
-    LengthPercentage, LengthPercentageAuto, NodeId, Rect as TaffyRect, Size as TaffySize, Style,
-    TaffyTree, length,
+    AvailableSpace, Dimension, Display, FlexDirection, GridPlacement, NodeId, Size as TaffySize,
+    Style, TaffyTree, length,
 };
 
-use crate::element::{Align, Element, Justify, LayoutStyle, StackDir};
+use crate::element::{Element, StackDir};
 use crate::events::ContextMenu;
 use crate::resolved::{ResolvedKind, ResolvedNode, ResolvedTree};
+use crate::scroll_view::resolve_scroll_views;
+use crate::style::convert_style;
 
 const TRAFFIC_DIAMETER: f32 = 12.0;
 const TRAFFIC_STEP: f32 = 20.0;
@@ -30,6 +31,9 @@ pub(crate) struct TreeBuilder<M> {
     pub(crate) sidebar_relocated_lights: bool,
     pub(crate) sidebar_t: f32,
     pub(crate) in_sidebar_body: bool,
+    pub(crate) active_scroll_id: Option<String>,
+    pub(crate) scroll_owners: HashMap<NodeId, String>,
+    pub(crate) scroll_views: Vec<(String, NodeId, NodeId)>,
 }
 
 impl<M: Clone> TreeBuilder<M> {
@@ -46,12 +50,20 @@ impl<M: Clone> TreeBuilder<M> {
             sidebar_relocated_lights: false,
             sidebar_t: sidebar_t.clamp(0.0, 1.0),
             in_sidebar_body: false,
+            active_scroll_id: None,
+            scroll_owners: HashMap::new(),
+            scroll_views: Vec::new(),
         }
     }
 
     pub(crate) fn build_element(&mut self, el: &Element<M>, theme: &ThemeSpec) -> NodeId {
+        if let Element::ScrollView(sv) = el {
+            return self.build_scroll_view(sv, theme);
+        }
         let sb = self.in_sidebar_body;
-        match el {
+        let no_shrink = sb || self.active_scroll_id.is_some();
+        let node_id = match el {
+            Element::ScrollView(_) => unreachable!(),
             Element::WindowScaffold(scaffold) => self.build_scaffold(scaffold, theme),
             Element::Stack(stack) => {
                 let mut style = convert_style(stack.style);
@@ -64,7 +76,7 @@ impl<M: Clone> TreeBuilder<M> {
                     width: length(stack.style.gap),
                     height: length(stack.style.gap),
                 };
-                if sb {
+                if no_shrink {
                     style.flex_shrink = 0.0;
                 }
                 let children: Vec<NodeId> = stack
@@ -123,7 +135,7 @@ impl<M: Clone> TreeBuilder<M> {
             }
             Element::Button(btn) => {
                 let mut style = convert_style(btn.style);
-                if sb {
+                if no_shrink {
                     style.flex_shrink = 0.0;
                 }
                 if btn.col_span > 1 {
@@ -168,7 +180,7 @@ impl<M: Clone> TreeBuilder<M> {
                 if style.size.height == Dimension::auto() {
                     style.size.height = length(34.0);
                 }
-                if sb {
+                if no_shrink {
                     style.flex_shrink = 0.0;
                 }
                 let id = self.taffy.new_leaf(style).expect("taffy text field");
@@ -193,7 +205,7 @@ impl<M: Clone> TreeBuilder<M> {
                 if style.size.height == Dimension::auto() {
                     style.size.height = length(26.0);
                 }
-                if sb {
+                if no_shrink {
                     style.flex_shrink = 0.0;
                 }
                 let id = self.taffy.new_leaf(style).expect("taffy slider");
@@ -215,7 +227,7 @@ impl<M: Clone> TreeBuilder<M> {
             }
             Element::Label(lbl) => {
                 let mut style = convert_style(lbl.style);
-                if sb {
+                if no_shrink {
                     style.flex_shrink = 0.0;
                 }
                 if style.size.height == Dimension::auto() {
@@ -274,11 +286,15 @@ impl<M: Clone> TreeBuilder<M> {
                 };
                 self.taffy.new_leaf(style).expect("taffy spacer")
             }
+        };
+        if let Some(sv_id) = &self.active_scroll_id {
+            self.scroll_owners.insert(node_id, sv_id.clone());
         }
+        node_id
     }
 }
 
-/// Solves layout using `taffy`, computes scrollable sidebar extents, and returns final bounds.
+/// Solves layout using `taffy`, computes scrollable sidebar/scroll-view extents, and returns final bounds.
 pub fn resolve_tree<M: Clone>(
     root: &Element<M>,
     theme: &ThemeSpec,
@@ -286,6 +302,7 @@ pub fn resolve_tree<M: Clone>(
     sidebar_scroll: f32,
     sidebar_t: f32,
     min_size: Size,
+    scroll_offsets: &HashMap<String, f32>,
 ) -> ResolvedTree<M> {
     let mut builder = TreeBuilder::new(sidebar_t);
     let root_id = builder.build_element(root, theme);
@@ -377,15 +394,29 @@ pub fn resolve_tree<M: Clone>(
         ),
     ];
 
+    let (scroll_views, scroll_map) =
+        resolve_scroll_views(&builder.scroll_views, &offsets, scroll_offsets);
+
     let mut nodes = Vec::with_capacity(builder.entries.len());
     for (node_id, in_sb, kind) in builder.entries {
         if let Some(mut rect) = offsets.get(&node_id).copied() {
             if in_sb && clamped_scroll > 0.0 {
                 rect.y -= clamped_scroll;
             }
+            let scroll_clip = builder
+                .scroll_owners
+                .get(&node_id)
+                .and_then(|sv_id| scroll_map.get(sv_id))
+                .map(|&(vp, scroll_y)| {
+                    if scroll_y > 0.0 {
+                        rect.y -= scroll_y;
+                    }
+                    vp
+                });
             nodes.push(ResolvedNode {
                 rect,
                 in_sidebar_body: in_sb,
+                scroll_clip,
                 kind,
             });
         }
@@ -417,6 +448,7 @@ pub fn resolve_tree<M: Clone>(
         sidebar_max_scroll,
         traffic_lights,
         nodes,
+        scroll_views,
         context_menu: builder.context_menu,
         sheet: None,
     }
@@ -441,58 +473,5 @@ fn collect_offsets(
         for child in children {
             collect_offsets(taffy, child, Point::new(abs_x, abs_y), out);
         }
-    }
-}
-
-fn convert_style(s: LayoutStyle) -> Style {
-    Style {
-        size: TaffySize {
-            width: s.width.map(length).unwrap_or(Dimension::auto()),
-            height: s.height.map(length).unwrap_or(Dimension::auto()),
-        },
-        min_size: TaffySize {
-            width: s
-                .min_width
-                .map(length)
-                .unwrap_or(LengthPercentageAuto::auto()),
-            height: s
-                .min_height
-                .map(length)
-                .unwrap_or(LengthPercentageAuto::auto()),
-        },
-        padding: to_taffy_rect(s.padding),
-        margin: to_taffy_margin(s.margin),
-        flex_grow: s.grow,
-        align_items: match s.align {
-            Align::Stretch => AlignItems::STRETCH,
-            Align::Start => AlignItems::FLEX_START,
-            Align::Center => AlignItems::CENTER,
-            Align::End => AlignItems::FLEX_END,
-        },
-        justify_content: match s.justify {
-            Justify::Start => JustifyContent::FLEX_START,
-            Justify::Center => JustifyContent::CENTER,
-            Justify::End => JustifyContent::FLEX_END,
-            Justify::SpaceBetween => JustifyContent::SPACE_BETWEEN,
-        },
-        ..Style::default()
-    }
-}
-
-pub(crate) fn to_taffy_rect(e: Edges) -> TaffyRect<LengthPercentage> {
-    TaffyRect {
-        top: length(e.top),
-        right: length(e.right),
-        bottom: length(e.bottom),
-        left: length(e.left),
-    }
-}
-
-pub(crate) fn to_taffy_margin(e: Edges) -> TaffyRect<LengthPercentageAuto> {
-    TaffyRect {
-        top: length(e.top),
-        right: length(e.right),
-        bottom: length(e.bottom),
-        left: length(e.left),
     }
 }

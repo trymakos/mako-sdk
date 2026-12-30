@@ -147,6 +147,7 @@ pub enum Element<M> {
     Slider(crate::slider::Slider<M>),
     Label(Label),
     Panel(Panel<M>),
+    ScrollView(crate::scroll_view::ScrollView<M>),
     Divider,
     Spacer { grow: f32 },
 }

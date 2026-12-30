@@ -1,9 +1,11 @@
-use mako_core::{Color, Point, Rect};
+use mako_core::{Color, ColorMode, Point, Rect};
+use mako_glass::TrafficLightOrbKind;
 use mako_theme::{ButtonRole, MaterialStyle, Palette, ThemeSpec};
 
-use crate::events::{FontWeight, IconKind};
+use crate::events::{FontWeight, IconKind, TrafficButton};
 use crate::paint::{PaintCmd, TextAlign};
 use crate::paint_build::InteractionState;
+use crate::resolved::ResolvedTree;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_button_node<M>(
@@ -279,6 +281,36 @@ fn paint_button_contents(
             fade_bg,
             ellipsis: false,
             quantized_sizes: None,
+        });
+    }
+}
+
+pub(crate) fn paint_traffic_lights<M>(
+    tree: &ResolvedTree<M>,
+    theme: &ThemeSpec,
+    state: &InteractionState<'_, M>,
+    cmds: &mut Vec<PaintCmd>,
+) {
+    let dark = theme.mode == ColorMode::Dark;
+    let show_glyph = state.hovered_traffic.is_some();
+    let specs = [
+        (TrafficButton::Close, TrafficLightOrbKind::Close, false),
+        (
+            TrafficButton::Minimize,
+            TrafficLightOrbKind::Minimize,
+            false,
+        ),
+        (TrafficButton::Zoom, TrafficLightOrbKind::Zoom, true),
+    ];
+    for ((btn, kind, disabled), rect) in specs.into_iter().zip(tree.traffic_lights) {
+        cmds.push(PaintCmd::TrafficLight {
+            rect,
+            kind,
+            active_window: state.active_window,
+            show_glyph,
+            pressed: state.pressed_traffic == Some(btn),
+            disabled,
+            dark,
         });
     }
 }

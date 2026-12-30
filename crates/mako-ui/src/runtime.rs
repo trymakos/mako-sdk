@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use mako_core::{
     ColorMode, Locale, MotionPreference, Point, QualityTier, Rect, Size, ThemeId, now_unix_seconds,
 };
@@ -60,6 +62,7 @@ pub struct UiSession<A: MakoApp> {
     pub(crate) focus_id: Option<String>,
     pub(crate) text_edit: Option<TextEditState>,
     pub(crate) pressed_slider: Option<String>,
+    pub(crate) scroll_offsets: HashMap<String, f32>,
     last_tree: Option<ResolvedTree<A::Message>>,
     pub(crate) last_paint: Option<PaintList>,
     pub(crate) pending_commands: Vec<Command>,
@@ -99,6 +102,7 @@ impl<A: MakoApp> UiSession<A> {
             focus_id: None,
             text_edit: None,
             pressed_slider: None,
+            scroll_offsets: HashMap::new(),
             last_tree: None,
             last_paint: None,
             pending_commands: Vec::new(),
@@ -415,11 +419,13 @@ impl<A: MakoApp> UiSession<A> {
             self.anim.scroll_y.value,
             sb_t,
             self.min_size(),
+            &self.scroll_offsets,
         );
         let sheet = self.app.sheet(&ctx);
         let sheet_dismiss = attach_sheet(&mut tree, sheet, &self.theme);
         self.sheet_dismiss = sheet_dismiss;
         self.anim.clamp_scroll(tree.sidebar_max_scroll);
+        self.sync_scroll_offsets(&tree);
 
         // When sidebar_t is driving width, snap win_w directly to the spring-solved tree width so
         // sidebar_t and win_w never double-ease against each other.
@@ -459,11 +465,13 @@ impl<A: MakoApp> UiSession<A> {
             self.anim.scroll_y.value,
             sb_t,
             self.min_size(),
+            &self.scroll_offsets,
         );
         let sheet = self.app.sheet(&ctx);
         let sheet_dismiss = attach_sheet(&mut tree, sheet, &self.theme);
         self.sheet_dismiss = sheet_dismiss;
         self.anim.clamp_scroll(tree.sidebar_max_scroll);
+        self.sync_scroll_offsets(&tree);
         if self.anim.sidebar_t.is_moving() {
             self.anim.set_target_window_size(tree.window_size, true);
         }

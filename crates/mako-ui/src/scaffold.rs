@@ -7,8 +7,9 @@ use taffy::prelude::{
 use taffy::{Overflow, Point as TaffyPoint};
 
 use crate::element::WindowScaffold;
-use crate::layout::{TreeBuilder, to_taffy_margin, to_taffy_rect};
+use crate::layout::TreeBuilder;
 use crate::resolved::ResolvedKind;
+use crate::style::{to_taffy_margin, to_taffy_rect};
 
 const GG_HEADER_LEFT_PAD: f32 = 78.0;
 

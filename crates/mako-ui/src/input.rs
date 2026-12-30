@@ -10,6 +10,9 @@ impl<A: MakoApp> UiSession<A> {
         if self.resolved_tree().sheet.is_some() {
             return false;
         }
+        if self.handle_scroll_view(point, delta_lines) {
+            return true;
+        }
         let tree = self.resolved_tree();
         let Some(vp) = tree.sidebar_viewport else {
             return false;

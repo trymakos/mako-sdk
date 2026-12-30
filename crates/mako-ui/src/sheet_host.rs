@@ -1,5 +1,7 @@
 //! Builds the modal sheet overlay and manages initial sheet focus.
 
+use std::collections::HashMap;
+
 use mako_core::{Edges, Rect, Size};
 use mako_theme::{SurfaceRole, ThemeSpec};
 
@@ -29,7 +31,7 @@ pub(crate) fn attach_sheet<M: Clone>(
         )
         .into_element();
     let card = Element::panel(SurfaceRole::Popup, body).into_element();
-    let overlay = resolve_tree(&card, theme, None, 0.0, 1.0, Size::ZERO);
+    let overlay = resolve_tree(&card, theme, None, 0.0, 1.0, Size::ZERO, &HashMap::new());
     let sheet_size = overlay.window_size;
     let x = ((tree.window_size.width - sheet_size.width) * 0.5).max(0.0);
     let y = ((tree.window_size.height - sheet_size.height) * 0.5).max(0.0);
@@ -37,12 +39,17 @@ pub(crate) fn attach_sheet<M: Clone>(
     tree.nodes.push(ResolvedNode {
         rect: Rect::new(0.0, 0.0, tree.window_size.width, tree.window_size.height),
         in_sidebar_body: false,
+        scroll_clip: None,
         kind: ResolvedKind::SheetBackdrop,
     });
     for mut node in overlay.nodes {
         node.rect.x += x;
         node.rect.y += y;
         node.in_sidebar_body = false;
+        if let Some(clip) = &mut node.scroll_clip {
+            clip.x += x;
+            clip.y += y;
+        }
         tree.nodes.push(node);
     }
     tree.sheet = Some(SheetGeometry {

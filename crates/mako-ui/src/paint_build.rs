@@ -1,11 +1,10 @@
 use mako_core::{Color, ColorMode, Rect, Size};
-use mako_glass::TrafficLightOrbKind;
 use mako_theme::{MaterialStyle, SurfaceRole, ThemeSpec};
 
 use crate::anim::UiAnimator;
 use crate::events::{FontWeight, TrafficButton};
 use crate::paint::{PaintCmd, PaintList, TextAlign};
-use crate::paint_button::paint_button_node;
+use crate::paint_button::{paint_button_node, paint_traffic_lights};
 use crate::popup_paint::append_popup_commands;
 use crate::resolved::{MenuGeometry, ResolvedKind, ResolvedTree};
 use crate::slider::paint_slider;
@@ -76,6 +75,7 @@ pub(crate) fn build_paint_list<M: Clone>(
     let sidebar_pill = state.anim.sidebar_pill();
     let mut clipped_body = false;
     let mut clipped_sidebar = false;
+    let mut active_scroll_clip: Option<Rect> = None;
     let mut drew_sidebar_pill = false;
     let mut pending_tooltip: Option<(String, Rect)> = None;
 
@@ -113,6 +113,22 @@ pub(crate) fn build_paint_list<M: Clone>(
         } else if clipped_sidebar {
             cmds.push(PaintCmd::PopClip);
             clipped_sidebar = false;
+        }
+
+        let next_scroll_clip = node.scroll_clip.map(|vp| shift_rect(vp, node_dx));
+        if next_scroll_clip != active_scroll_clip {
+            if active_scroll_clip.is_some() {
+                cmds.push(PaintCmd::PopClip);
+            }
+            if let Some(vp) = next_scroll_clip {
+                cmds.push(PaintCmd::PushClip(vp));
+            }
+            active_scroll_clip = next_scroll_clip;
+        }
+        if let Some(vp) = active_scroll_clip
+            && (rect.bottom() < vp.y - 2.0 || rect.y > vp.bottom() + 2.0)
+        {
+            continue;
         }
 
         match &node.kind {
@@ -384,8 +400,22 @@ pub(crate) fn build_paint_list<M: Clone>(
         }
     }
 
+    if active_scroll_clip.is_some() {
+        cmds.push(PaintCmd::PopClip);
+    }
     if clipped_sidebar {
         cmds.push(PaintCmd::PopClip);
+    }
+
+    for sv in &tree.scroll_views {
+        if sv.max_scroll > 1.0 {
+            cmds.push(PaintCmd::OverlayScrollbar {
+                viewport: shift_rect(sv.viewport, content_dx),
+                scroll: sv.scroll_y,
+                max_scroll: sv.max_scroll,
+                color: p.text_secondary,
+            });
+        }
     }
 
     if let Some(vp) = sb_clip
@@ -438,35 +468,5 @@ pub(crate) fn build_paint_list<M: Clone>(
     PaintList {
         size: live_size,
         commands: cmds,
-    }
-}
-
-fn paint_traffic_lights<M>(
-    tree: &ResolvedTree<M>,
-    theme: &ThemeSpec,
-    state: &InteractionState<'_, M>,
-    cmds: &mut Vec<PaintCmd>,
-) {
-    let dark = theme.mode == ColorMode::Dark;
-    let show_glyph = state.hovered_traffic.is_some();
-    let specs = [
-        (TrafficButton::Close, TrafficLightOrbKind::Close, false),
-        (
-            TrafficButton::Minimize,
-            TrafficLightOrbKind::Minimize,
-            false,
-        ),
-        (TrafficButton::Zoom, TrafficLightOrbKind::Zoom, true),
-    ];
-    for ((btn, kind, disabled), rect) in specs.into_iter().zip(tree.traffic_lights) {
-        cmds.push(PaintCmd::TrafficLight {
-            rect,
-            kind,
-            active_window: state.active_window,
-            show_glyph,
-            pressed: state.pressed_traffic == Some(btn),
-            disabled,
-            dark,
-        });
     }
 }

@@ -114,7 +114,7 @@ impl<A: MakoApp> UiSession<A> {
 
     fn slider_info_at(&self, point: Point) -> Option<SliderInfo<A::Message>> {
         self.resolved_tree()
-            .nodes
+            .interactive_nodes()
             .iter()
             .rev()
             .find_map(|node| match &node.kind {
@@ -126,15 +126,19 @@ impl<A: MakoApp> UiSession<A> {
                     step,
                     on_change,
                     ..
-                } if node.rect.contains(point) => Some(SliderInfo {
-                    id: id.clone(),
-                    rect: node.rect,
-                    value: *value,
-                    min: *min,
-                    max: *max,
-                    step: *step,
-                    on_change: *on_change,
-                }),
+                } if node.rect.contains(point)
+                    && node.scroll_clip.is_none_or(|vp| vp.contains(point)) =>
+                {
+                    Some(SliderInfo {
+                        id: id.clone(),
+                        rect: node.rect,
+                        value: *value,
+                        min: *min,
+                        max: *max,
+                        step: *step,
+                        on_change: *on_change,
+                    })
+                }
                 _ => None,
             })
     }

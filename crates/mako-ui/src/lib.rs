@@ -24,6 +24,7 @@ mod render_frame;
 mod resolved;
 mod runtime;
 mod scaffold;
+mod scroll_view;
 mod sheet;
 mod sheet_host;
 mod shortcut;
@@ -51,6 +52,7 @@ pub use resolved::{
     HitButton, MenuGeometry, ResolvedNode, ResolvedTree, resolve_popup, resolve_submenu,
 };
 pub use runtime::{FrameOutput, UiSession};
+pub use scroll_view::{ScrollView, ScrollViewGeometry};
 pub use sheet::Sheet;
 pub use slider::Slider;
 

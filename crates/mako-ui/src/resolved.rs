@@ -7,6 +7,7 @@ use crate::events::{
     ContextMenu, FontWeight, HitZone, IconKind, MenuItem, PopupAnchor, TrafficButton,
 };
 use crate::paint::TextAlign;
+use crate::scroll_view::ScrollViewGeometry;
 
 /// Kind of resolved visual/interactive node produced by `taffy`.
 #[derive(Debug, Clone)]
@@ -88,6 +89,7 @@ pub enum ResolvedKind<M> {
 pub struct ResolvedNode<M> {
     pub rect: Rect,
     pub in_sidebar_body: bool,
+    pub scroll_clip: Option<Rect>,
     pub kind: ResolvedKind<M>,
 }
 
@@ -129,6 +131,7 @@ pub struct ResolvedTree<M> {
     pub sidebar_max_scroll: f32,
     pub traffic_lights: [Rect; 3],
     pub nodes: Vec<ResolvedNode<M>>,
+    pub scroll_views: Vec<ScrollViewGeometry>,
     pub context_menu: Option<ContextMenu<M>>,
     pub sheet: Option<SheetGeometry>,
 }
@@ -214,6 +217,9 @@ impl<M: Clone> ResolvedTree<M> {
                     {
                         return None;
                     }
+                    if node.scroll_clip.is_some_and(|vp| !vp.contains(point)) {
+                        return None;
+                    }
                     let inside = if *circular {
                         point_in_circle(point, node.rect)
                     } else {
@@ -249,7 +255,7 @@ impl<M: Clone> ResolvedTree<M> {
         self.nodes
             .iter()
             .filter_map(|node| {
-                if node.in_sidebar_body {
+                if node.in_sidebar_body || node.scroll_clip.is_some() {
                     return None;
                 }
                 match &node.kind {
