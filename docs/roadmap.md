@@ -2,7 +2,19 @@
 
 The SDK evolves **driven by real consumers** (never built in a vacuum).
 
-> **Host gate (B3, updated 2026-12-30):** code for Windows (`B3a`–`B3c`) and Linux (`B3d`, implemented blind) is in `mako-sdk`, and all Phase 1 widgets (including `ScrollView`) are implemented and covered by headless tests. The migration gate remains **NO-GO** until the foreground Windows manual pass ([b3-manual-checklist.md](b3-manual-checklist.md)) and Linux desktop pass ([linux-parity-checklist.md](linux-parity-checklist.md)) are executed and recorded in [host-gate.md](host-gate.md).
+## Current State & Next Session (2026-12-30)
+
+- **Branch / CI:** `main` at `dc14b09` — CI green on both `windows-latest` and `ubuntu-latest` (run `52705929815`, 118 tests passing, `fmt` and `clippy -D warnings` clean).
+- **Phase 0 & Phase 1 widgets:** complete in code (including `ScrollView`, `Table`, `List`, `Sheet`, `Slider`, `Switch`, `TextField`, `Tooltip`, menu accelerators & submenus, `inspector`/`status_bar`, free resize, native file dialogs, and shared AccessKit `a11y_tree.rs` for Windows + Linux).
+- **Immediate manual validations to run next:**
+  1. **Windows foreground pass:** run `target\release\mako-settings-validator.exe` following [b3-manual-checklist.md](b3-manual-checklist.md) (Narrator, Microsoft Pinyin + 3rd-party IME, physical drag resize at 100–200% DPI, interactive file selection).
+  2. **Linux desktop pass:** run on a real Wayland/X11 session following [linux-parity-checklist.md](linux-parity-checklist.md) (Orca/AT-SPI, IBus/Fcitx5 IME, borderless resize, `zenity`/`kdialog` dialogs, idle RSS/CPU).
+- **Release & next crate rules:**
+  - **Cutting `v0.3.0`:** once the Windows foreground pass (and any fixes from it) is recorded in [host-gate.md](host-gate.md), bump workspace version to `0.3.0`, tag `v0.3.0`, and update pins in `mako-shell` and `mako-calculator`.
+  - **Creating `mako-ipc`:** do **not** add `crates/mako-ipc` speculatively; promote `mako-shell`'s `shell-ipc` protocol into `mako-sdk/crates/mako-ipc` only when Settings v2 (Block S3 in `mako-shell/docs/roadmap.md`) or `mako-calculator` cutover (B6) is ready to consume it.
+  - **Active focus across the ecosystem:** `mako-shell` Dock parity & extraction (see `mako-shell/docs/roadmap.md`).
+
+> **Host gate (B3, updated 2026-12-30):** code for Windows (`B3a`–`B3c`) and Linux (`B3d`, compiled & tested on Ubuntu CI, desktop smoke pending) is in `mako-sdk`, and all Phase 1 widgets (including `ScrollView`) are implemented and covered by headless tests. The migration gate remains **NO-GO** until the foreground Windows manual pass ([b3-manual-checklist.md](b3-manual-checklist.md)) and Linux desktop pass ([linux-parity-checklist.md](linux-parity-checklist.md)) are executed and recorded in [host-gate.md](host-gate.md).
 
 > **Shell spike (B5, 2026-12-29):** after the pure contracts and `Capabilities` policy, the first live Dock slice was implemented in `trymakos/mako-shell` at `b711a66`: live glass, forced DWM/DXGI/wallpaper tiers, IPC theme updates, legacy Settings launch, and measured 0% GPU idle. Caveats: Settings is still the legacy binary and recapture is startup/`refresh`/foreground-driven. See [shell-spike.md](shell-spike.md) and that repo's `docs/b5-status.md`; the full Dock feature set and new Settings remain future extraction work.
 
