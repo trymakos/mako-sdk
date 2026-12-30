@@ -317,6 +317,38 @@ The resize and native-dialog halves of B3c are now implemented; live manual veri
   one `ControlType.Table` with 4 children and 8 `DataItem` nodes carrying the header names
   (`Name`, `Value`) and cell values (`Alpha`, `1`, `Beta`, `2`); the Table exposes no UIA
   Table/Grid pattern (structure only); process alive. The Table is read-only: no row selection,
-  sorting or editing. ScrollView remains open.
-- Still open for B4: first-class ScrollView, and the manual
-  checks recorded above.
+  sorting or editing.
+- **Generic `ScrollView` (2026-12-30):** `Element::scroll_view(id, child)` wraps arbitrary content
+  in a vertically clipped viewport (`scroll_view.rs`). `UiSession` persists per-id scroll offsets,
+  clamps and prunes them on relayout, routes mouse-wheel scrolling to the innermost overflowing
+  viewport, blocks pointer hits on buttons/sliders/text fields outside `scroll_clip`, culls
+  off-screen nodes during paint (with `PushClip`/`PopClip` and `OverlayScrollbar`), and hides
+  scrolled-out nodes from the accessibility tree while preserving 0 dirty rects at idle. Headless
+  coverage: 4 tests in `crates/mako-test/tests/scroll_view.rs` plus `examples/scroll_gate`.
+  This closes the remaining Phase 1 widget gap in B4.
+
+## B3d Linux parity (blind implementation, 2026-12-30)
+
+Implemented without a local Linux host or WSL distro; **not yet compiled or run on Linux**:
+
+- Extracted shared pure `a11y_tree.rs` (`build_update` + `apply_action`) so Windows and Linux use
+  identical semantic roles, bounds, numeric ranges, toggle states, text runs and actions.
+- Added `accesskit_winit` 0.34.3 (`linux_a11y.rs`) using hidden-window creation →
+  `Adapter::with_event_loop_proxy` → `set_visible(true)`, forwarding `WindowEvent`s and handling
+  `InitialTreeRequested`/`ActionRequested`/`AccessibilityDeactivated`.
+- Upgraded `linux_host.rs`: mapped `ArrowLeft`/`ArrowRight`/`Home`/`End`/`Space`; wired
+  `WindowEvent::Ime` + `set_ime_allowed` + `set_ime_cursor_area` + focus-loss commit; respected
+  `resizable()`/`min_size()` with 6-DIP edge cursors and native `drag_resize_window`; wired
+  `Command::FileDialog` via `zenity`/`kdialog`; wired startup reduced-motion detection and
+  `IdleMemoryPolicy` cache release.
+- Added 5 cross-platform unit tests in `crates/mako-platform/tests/linux_support_tests.rs`
+  covering dialog CLI args/parsing, reduced-motion parsing, resize edge detection and IME cursor
+  area clamping.
+- **Pending manual passes:**
+  - Windows foreground check: [b3-manual-checklist.md](b3-manual-checklist.md) (Narrator, Pinyin +
+    3rd-party IME, physical drag at 100–200% DPI, interactive file selection).
+  - Linux desktop check: [linux-parity-checklist.md](linux-parity-checklist.md) (compile, Wayland/X11
+    smoke, Orca/AT-SPI, IBus/Fcitx5 IME, resize, dialogs, idle RSS/CPU).
+- **B0 documentation alignment (2026-12-30):** updated [architecture.md](architecture.md) and
+  [roadmap.md](roadmap.md) to reflect the actual software CPU renderer (`fontdue` + SDF + Win32
+  layered DIB / Linux `softbuffer`), extracted shell GPU compositor, and AccessKit host state.
